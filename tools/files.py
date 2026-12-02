@@ -228,7 +228,7 @@ def check_members_page(text, name, host):
     members = doc.get("members")
     if not isinstance(members, list) or len(members) > PAGE:
         fail("E_FILES_DOC", f"members is an array of at most {PAGE} entries", "$.members")
-    previous = None
+    seen = set()
     for i, m in enumerate(members):
         p = f"$.members[{i}]"
         if not isinstance(m, dict):
@@ -241,9 +241,9 @@ def check_members_page(text, name, host):
         cell = {"args": m["args"], "fn": fn, "fn_hash": doc["fn_hash"], "ns": ns}
         if canon.cell_id(cell) != m["cell_id"]:
             fail("E_FILES_DOC", "cell_id is the id of the member's cell (4.4)", f"{p}.cell_id")
-        if previous is not None and m["cell_id"] <= previous:
-            fail("E_FILES_DOC", "members are strictly ascending by cell id", p)
-        previous = m["cell_id"]
+        if m["cell_id"] in seen:
+            fail("E_FILES_DOC", "a cell appears once among the members", p)
+        seen.add(m["cell_id"])
     _next(doc, host, len(members))
     return doc
 

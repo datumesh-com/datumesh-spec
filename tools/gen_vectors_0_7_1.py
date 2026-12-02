@@ -639,14 +639,16 @@ def members(id_, why, doc, error=None, name=FX_FN):
 
 
 members("files-members/page", "A members file (9.10), in place of slices: every stored cell of the function the files "
-        "hold, as of the last write, sorted by cell id. The reader filters by a slice's fixed arguments itself and "
+        "hold, as of the last write, in publication order. The reader filters by a slice's fixed arguments itself and "
         "reads each member's versions file.", MEMBERS)
 members("files-members/unknown-members", "Unknown members are ignored.",
         dict(MEMBERS, x_count=3, members=[dict(m, x_first_tx="2024-03-15T16:00:00.000000Z")
                                           for m in MEMBERS["members"]]))
 M = MEMBERS["members"]
+members("files-members/publication-order", "Members are in the order the host first published them, not sorted: "
+        "a later write appended the first cell (9.10, D130).", dict(MEMBERS, members=[M[1], M[2], M[0]]))
 for name, doc, why in [
-    ("unsorted", dict(MEMBERS, members=[M[1], M[0], M[2]]), "Members are ascending by cell id."),
+    ("duplicate", dict(MEMBERS, members=[M[0], M[1], M[0]]), "A cell appears once among the members."),
     ("cell-id-mismatch", dict(MEMBERS, members=[dict(M[0], cell_id=M[1]["cell_id"])] + M[1:]),
      "cell_id is the id of the cell the name, fn_hash and args make (4.4)."),
     ("slice-marker", dict(MEMBERS, members=[dict(M[0], args=dict(M[0]["args"], date="*"))] + M[1:]),

@@ -65,7 +65,7 @@ def has_base():
 
 class VectorFiles(unittest.TestCase):
     def test_every_new_vector_is_on_disk_unchanged(self):
-        self.assertEqual(len(NEW), 160)
+        self.assertEqual(len(NEW), 161)
         for id_, vec in NEW.items():
             with self.subTest(id_):
                 self.assertIn(id_, ALL)
@@ -339,7 +339,7 @@ class SpecText(unittest.TestCase):
         self.assertLess(changes.index("### spec-0.7.1"), changes.index("### spec-0.7.0"))
         entry = self.section("### spec-0.7.1", "### spec-0.7.0")
         for word in ("Unreleased", "E_LISTED_ELSEWHERE", "E_FILES_DOC", "E_KEY_NOT_HELD", "9.10", "spec-0.8",
-                     "Additive", "160"):
+                     "Additive", "161"):
             self.assertIn(word, entry)
 
     def test_5_5(self):
