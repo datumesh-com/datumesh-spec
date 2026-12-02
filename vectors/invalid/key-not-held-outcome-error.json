@@ -1,0 +1,9 @@
+{
+  "id": "invalid/key-not-held-outcome-error",
+  "kind": "key-not-held",
+  "description": "spec-0.7.1: The outcome is not_covered.",
+  "valid": false,
+  "input": "{\n  \"value\": \"10y\",\n  \"outcome\": \"error\",\n  \"held\": [\n    \"10Y\",\n    \"1Y\",\n    \"20Y\",\n    \"2Y\",\n    \"30Y\",\n    \"3M\",\n    \"5Y\",\n    \"6M\",\n    \"7Y\"\n  ],\n  \"error\": \"E_KEY_NOT_HELD\",\n  \"arg\": \"tenor\"\n}",
+  "status": 404,
+  "error": "E_ENVELOPE"
+}

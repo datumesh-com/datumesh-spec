@@ -1,0 +1,9 @@
+{
+  "id": "invalid/key-not-held-extra-member",
+  "kind": "key-not-held",
+  "description": "spec-0.7.1: The body has exactly its five members.",
+  "valid": false,
+  "input": "{\n  \"hint\": \"did you mean 10Y?\",\n  \"value\": \"10y\",\n  \"outcome\": \"not_covered\",\n  \"held\": [\n    \"10Y\",\n    \"1Y\",\n    \"20Y\",\n    \"2Y\",\n    \"30Y\",\n    \"3M\",\n    \"5Y\",\n    \"6M\",\n    \"7Y\"\n  ],\n  \"error\": \"E_KEY_NOT_HELD\",\n  \"arg\": \"tenor\"\n}",
+  "status": 404,
+  "error": "E_ENVELOPE"
+}

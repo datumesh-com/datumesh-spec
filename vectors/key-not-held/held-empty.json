@@ -1,0 +1,8 @@
+{
+  "id": "key-not-held/held-empty",
+  "kind": "key-not-held",
+  "description": "spec-0.7.1: `held` lists the values found and may be empty.",
+  "valid": true,
+  "input": "{\n  \"value\": \"10y\",\n  \"outcome\": \"not_covered\",\n  \"held\": [],\n  \"error\": \"E_KEY_NOT_HELD\",\n  \"arg\": \"tenor\"\n}",
+  "status": 404
+}

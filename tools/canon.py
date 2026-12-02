@@ -28,6 +28,9 @@ import unicodedata
 import nacl.exceptions
 import nacl.signing
 
+if __name__ == "__main__":  # one module, so that tools/files.py (spec-0.7.1) shares DatumeshError when run as a script
+    sys.modules.setdefault("canon", sys.modules[__name__])
+
 PROTO = "datumesh/1"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -104,6 +107,9 @@ ERROR_CODES = (
     "E_DESCRIBE",  # spec-0.5.0: a describe answer breaks 16.8 (a client's check)
     "E_WHATIF_UNSUPPORTED",  # spec-0.6.0: a whatif solve the mesh does not offer (5.9): bad_request
     "E_WHATIF_NO_SOLUTION",  # spec-0.6.0: a whatif solve with no value within its bounds and fuel (5.9): a fault
+    "E_LISTED_ELSEWHERE",  # spec-0.7.1 (S1): not_covered, the name is listed here from another mesh (5.5)
+    "E_FILES_DOC",  # spec-0.7.1 (S7): a files host's document or index file breaks 9.10; never a verification result
+    "E_KEY_NOT_HELD",  # spec-0.7.1 (S8): the reference mesh's convenience routes (5.6); never in a protocol envelope
 )
 # spec-0.5.0: define and write codes, never verification results and never in a read envelope.
 DEFINE_WRITE_CODES = ("E_UNROOTED_INPUT", "E_NAMESPACE_SUSPENDED", "E_CLASS_MEMBER", "E_CLASS_PARENT",
@@ -2189,6 +2195,36 @@ def _value_of_key(decl, value, path):
         check_key_value(decl["key_normalisation"], value["value"], path)
 
 
+# spec-0.7.1 (S2): every member a describe answer (of any kind) or a find result defines; a client ignores others in a
+# class answer, a function answer and a find result (16.8).
+DESCRIBE_DEFINED = frozenset((
+    "args", "call", "class", "class_hash", "descriptor", "description", "domains", "extensions", "facets", "fn",
+    "fn_hash", "host", "kind", "last_seen", "listed", "mesh", "methods", "object", "object_id", "publisher",
+    "resolved", "returns", "rule", "same_as", "short_id", "source", "tests"))
+
+
+def _check_listed(doc, name, path="$"):
+    """spec-0.7.1 (S2): `listed` (true), `mesh` and `last_seen` (a date), with `publisher`, on a function answer or a
+    find result of a name this mesh lists from another mesh; absent on a name it holds. Failures are E_DESCRIBE."""
+    if "listed" not in doc:
+        if "mesh" in doc or "last_seen" in doc:
+            fail("E_DESCRIBE", "mesh and last_seen are given with listed only", path)
+        return
+    if doc["listed"] is not True:
+        fail("E_DESCRIBE", "listed is true when present", f"{path}.listed")
+    for k in ("mesh", "publisher", "last_seen"):
+        if k not in doc:
+            fail("E_DESCRIBE", f"a listed result carries {k}", path)
+    if not isinstance(name, str) or not listed_mesh_ok(doc["mesh"], name):
+        fail("E_DESCRIBE", "mesh is the origin of the listed name's host, https://<host>", f"{path}.mesh")
+    if not isinstance(doc["last_seen"], str):
+        fail("E_DESCRIBE", "last_seen is a date", f"{path}.last_seen")
+    try:
+        check_date(doc["last_seen"], f"{path}.last_seen")
+    except DatumeshError:
+        fail("E_DESCRIBE", "last_seen is a date, YYYY-MM-DD", f"{path}.last_seen")
+
+
 @_as_error("E_DESCRIBE")
 def check_describe(doc, classes=None, functions=None):
     """A describe answer (16.8), parsed (step 1, the caller's, with 6.1's codes), checked in the order
@@ -2198,6 +2234,10 @@ def check_describe(doc, classes=None, functions=None):
     # 2. Shape.
     if not isinstance(doc, dict) or doc.get("kind") not in ("class", "object", "function", "catalog"):
         fail("E_DESCRIBE", "a describe answer is of kind class, object, function or catalog")
+    if doc["kind"] in ("class", "function"):
+        # spec-0.7.1 (S2): a member of a class or function answer that no describe answer or find result defines is
+        # ignored and not checked; one defined for another kind is checked, and refused, by the shape below.
+        doc = {k: v for k, v in doc.items() if k in DESCRIBE_DEFINED}
     if doc["kind"] == "function":  # spec-0.6.0 (C7): a function answer, for {id} a function name (2.3)
         return _check_describe_function(doc, functions)
     if doc["kind"] == "catalog":  # C7 (since the classes round): the catalogue root, in one call
@@ -2351,12 +2391,13 @@ def _check_describe_function(doc, functions):
     """A function answer (16.8, spec-0.6.0): its shape; the descriptor's args and returns when it is held, all of its
     arguments, as a method entry's are after its keys."""
     _shape_object(doc, ("args", "fn", "fn_hash", "kind", "returns"),
-                  ("description", "facets", "publisher", "source", "tests"), "$")
+                  ("description", "facets", "last_seen", "listed", "mesh", "publisher", "source", "tests"), "$")
     if "facets" in doc:  # C2 (since the classes round)
         check_facets(doc["facets"], "$.facets")
     _shape_text(doc["fn"], "$.fn")
     check_function_name(doc["fn"], "$.fn")
     _check_publisher(doc, doc["fn"])
+    _check_listed(doc, doc["fn"])  # spec-0.7.1 (S2)
     _shape_text(doc["fn_hash"], "$.fn_hash")
     check_hex(doc["fn_hash"], 64, "$.fn_hash")
     if not isinstance(doc["args"], dict) or not all(isinstance(a, dict) and isinstance(a.get("type"), str)
@@ -2497,6 +2538,7 @@ def check_find_result(doc):
         _check_publisher(doc, doc["fn"])
     if "source" in doc:
         _check_describe_source(doc["source"], "$.source")
+    _check_listed(doc, doc.get("fn"))  # spec-0.7.1 (S2): a listed result
     return doc
 
 
@@ -2856,7 +2898,9 @@ ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
     "ok": (("outcome", "receipt", "trust"), ("fn_hash", "reason", "resolved", "shadows", "superseded_by")),
     "stale": (("age_seconds", "outcome", "receipt", "trust"), ("fn_hash", "reason", "resolved", "shadows",
                                                                "superseded_by")),
-    "not_covered": (("outcome",), ("error", "fault", "fn_hash", "reason", "receipt", "resolved", "shadows", "trust")),
+    # mesh and name: with E_LISTED_ELSEWHERE only (spec-0.7.1, S1)
+    "not_covered": (("outcome",), ("error", "fault", "fn_hash", "mesh", "name", "reason", "receipt", "resolved",
+                                   "shadows", "trust")),
     "unlicensed": (("outcome",), ("fn_hash", "resolved", "shadows")),
     "payment_required": (("outcome", "quote"), ("fn_hash", "resolved", "shadows")),
     "rate_limited": (("outcome", "retry_after_seconds"), ("fn_hash",)),
@@ -2892,7 +2936,10 @@ RESOLUTION_KINDS = ("alias", "chain", "default", "lookup", "method")  # spec-0.5
 FOREIGN_DETAILS = ("offline", "network", "dns", "tls", "timeout", "refused")
 # spec-0.5.0: E_SHORT_ID_AMBIGUOUS (16.8), and a call's key codes (5.8, 16.4, 16.5): bad_request, never error.
 REQUEST_CODES = ("E_JOB_UNKNOWN", "E_SLICE_AT_CELL", "E_NAME_UNBOUND", "E_SHORT_ID_AMBIGUOUS", "E_KEY_NORMALISATION",
-                 "E_KEY_ENCODING", "E_WHATIF_UNSUPPORTED", "E_WHATIF_NO_SOLUTION")  # spec-0.6.0: whatif's codes (5.5)
+                 "E_KEY_ENCODING", "E_WHATIF_UNSUPPORTED", "E_WHATIF_NO_SOLUTION",  # spec-0.6.0: whatif's codes (5.5)
+                 "E_LISTED_ELSEWHERE")  # spec-0.7.1 (S1): not_covered only
+# spec-0.7.1 (S8): a code of the reference mesh's convenience routes (5.6), carried by no protocol envelope.
+CONVENIENCE_CODES = ("E_KEY_NOT_HELD",)
 _INTEGER = re.compile(r"0|[1-9][0-9]*")
 TRUST = ("primary", "verified", "unverified", "computed", "relayed")  # computed since spec-0.4.2, relayed spec-0.6.0
 _JOB = re.compile(r"[0-9a-f]{32,64}")
@@ -2958,6 +3005,21 @@ def _check_cycle(env):
         fail("E_ENVELOPE", "cycle.fixes are distinct and in the order asof, lag, step, solver", "$.cycle.fixes")
 
 
+_LOOPBACK_ORIGIN = re.compile(r"http://(?:127\.0\.0\.1|\[::1\]|localhost)(?::([1-9][0-9]{0,4}))?")
+
+
+def listed_mesh_ok(mesh, name):
+    """spec-0.7.1 (S1, S2): the `mesh` of a listed name is the origin of the name's host, https://<host>; for an
+    unrooted host (2.5) it may instead be a loopback origin (9.6)."""
+    if not isinstance(mesh, str) or not isinstance(name, str):
+        return False
+    host = name.split("/")[0]
+    if mesh == f"https://{host}":
+        return True
+    m = _LOOPBACK_ORIGIN.fullmatch(mesh)
+    return bool(m) and host.rsplit(".", 1)[-1] == "invalid" and not (m.group(1) and int(m.group(1)) > 65535)
+
+
 @_as_error("E_ENVELOPE")
 def _check_envelope_members(env, members=None):
     if not isinstance(env, dict) or not isinstance(env.get("outcome"), str):
@@ -2977,10 +3039,12 @@ def _check_envelope_members(env, members=None):
             allowed = URI_CODES + ("E_JOB_UNKNOWN", "E_SLICE_AT_CELL", "E_SHORT_ID_AMBIGUOUS", "E_KEY_NORMALISATION",
                                   "E_KEY_ENCODING", "E_WHATIF_UNSUPPORTED", "E_SLICE_MEMBER")  # spec-0.6.0 (5.5, 5.9)
         elif env["outcome"] == "not_covered":
-            allowed = ("E_NAME_UNBOUND", "E_NAMESPACE_SUSPENDED")  # the latter since spec-0.5.0 (9.9)
+            # E_NAMESPACE_SUSPENDED since spec-0.5.0 (9.9), E_LISTED_ELSEWHERE since spec-0.7.1 (S1)
+            allowed = ("E_NAME_UNBOUND", "E_NAMESPACE_SUSPENDED", "E_LISTED_ELSEWHERE")
         else:
             allowed = tuple(c for c in ERROR_CODES if c not in ("E_ENVELOPE", "E_DESCRIBE")
-                            and c not in REQUEST_CODES and c not in DEFINE_WRITE_CODES)
+                            and c not in REQUEST_CODES and c not in DEFINE_WRITE_CODES
+                            and c not in CONVENIENCE_CODES)
         if env["error"] not in allowed:
             fail("E_ENVELOPE", f"{env['error']!r} is not a code this outcome can carry", "$.error")
         if "fault" in env:
@@ -3010,6 +3074,17 @@ def _check_envelope_members(env, members=None):
                 or not isinstance(sh["reference"], str) or not re.fullmatch(r"[0-9a-f]{64}", sh["reference"]):
             fail("E_ENVELOPE", "shadows is {class, reference}", "$.shadows")
         check_function_name(sh["class"], "$.shadows.class")
+    # spec-0.7.1 (S1): E_LISTED_ELSEWHERE carries mesh and name, which no other envelope has.
+    if (env.get("error") == "E_LISTED_ELSEWHERE") != ("mesh" in env) or ("mesh" in env) != ("name" in env):
+        fail("E_ENVELOPE", "mesh and name are present exactly with E_LISTED_ELSEWHERE", "$.mesh")
+    if "name" in env:
+        try:
+            _shape_str(env, "name", "$")
+            check_function_name(env["name"], "$.name")
+        except DatumeshError as e:
+            fail("E_ENVELOPE", f"name is a full function name: {e.detail}", "$.name")
+        if not listed_mesh_ok(env["mesh"], env["name"]):
+            fail("E_ENVELOPE", "mesh is the origin of the listed name's host, https://<host>", "$.mesh")
     # spec-0.4.3: E_FOREIGN_UNAVAILABLE carries detail, which no other envelope has.
     if (env.get("error") == "E_FOREIGN_UNAVAILABLE") != ("detail" in env):
         fail("E_ENVELOPE", "detail is present exactly with E_FOREIGN_UNAVAILABLE", "$.detail")
@@ -4167,6 +4242,26 @@ def run_vector(vec):
         if kind in ("formula", "formula-eval", "excel"):
             import formula  # the dialect's reference implementation (SPEC 15)
             return formula.run_vector(vec)
+        if kind in FILES_KINDS:  # spec-0.7.1 (S7, S8): a host of plain files (9.10); E_KEY_NOT_HELD (5.6)
+            import files  # the reference checker of 9.10
+            if kind == "files":
+                return {"files": files.resolve_files(vec["host"], vec["env"])["files"]}
+            if kind == "files-bindings":
+                return {"binding": files.check_bindings(vector_input(vec), vec["name"], vec.get("asof"))}
+            if kind == "files-versions":
+                files.check_versions_page(vector_input(vec), vec["cell_id"], vec["host"])
+                return {}
+            if kind == "files-members":
+                files.check_members_page(vector_input(vec), vec["name"], vec["host"])
+                return {}
+            if kind == "catalog":
+                files.check_catalog(vector_input(vec), vec["host"])
+                return {}
+            if kind == "asof-pick":
+                return files.pick(vec["pages"], vec["cell_id"], vec["host"], vec.get("asof"), vec["receipts"],
+                                  vec["keys"])
+            files.check_key_not_held(vec["status"], vector_input(vec))
+            return {}
         if kind == "receipt":
             blob = bytes.fromhex(vec["blob_hex"]) if "blob_hex" in vec else None
             result = verify_receipt(vector_input(vec), vec["keys"], vec.get("recompute"), blob)
@@ -4188,13 +4283,16 @@ def run_vector(vec):
         return {"error": e.code, "detail": str(e)}
 
 
+FILES_KINDS = ("files", "files-bindings", "files-versions", "files-members", "catalog", "asof-pick",
+               "key-not-held")  # spec-0.7.1
 OUTPUT_FIELDS = ("canonical", "sha256", "object", "uri", "https", "key_id", "key_ids", "sig", "level",
                  "blob_checked", "code", "unit", "outcome", "trust", "receipt_hash",
                  "slice_id", "members_hash", "entry", "ast", "ast_sha256", "body", "inputs", "returns",
                  "asof_dependent", "value", "lineage", "tx", "receipt_asof", "fuel_used", "results",
                  "bindings", "endpoints",
                  "declarations", "licence", "reason", "entitled",  # spec-0.4.3
-                 "decoded", "resolved", "flattened", "class_hash", "object_id")  # spec-0.5.0
+                 "decoded", "resolved", "flattened", "class_hash", "object_id",  # spec-0.5.0
+                 "files", "binding", "picked")  # spec-0.7.1
 
 
 def check_vector(vec):

@@ -1,0 +1,9 @@
+{
+  "id": "invalid/key-not-held-held-duplicate",
+  "kind": "key-not-held",
+  "description": "spec-0.7.1: `held` lists distinct values.",
+  "valid": false,
+  "input": "{\n  \"value\": \"10y\",\n  \"outcome\": \"not_covered\",\n  \"held\": [\n    \"10Y\",\n    \"10Y\"\n  ],\n  \"error\": \"E_KEY_NOT_HELD\",\n  \"arg\": \"tenor\"\n}",
+  "status": 404,
+  "error": "E_ENVELOPE"
+}

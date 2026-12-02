@@ -1,0 +1,8 @@
+{
+  "id": "key-not-held/body",
+  "kind": "key-not-held",
+  "description": "spec-0.7.1: A convenience route (S8) asked for a bound string key value that has no member at any date (`tenor=10y`): 404 not_covered with E_KEY_NOT_HELD, the argument, the value asked and the values held, in key order.",
+  "valid": true,
+  "input": "{\n  \"value\": \"10y\",\n  \"outcome\": \"not_covered\",\n  \"held\": [\n    \"10Y\",\n    \"1Y\",\n    \"20Y\",\n    \"2Y\",\n    \"30Y\",\n    \"3M\",\n    \"5Y\",\n    \"6M\",\n    \"7Y\"\n  ],\n  \"error\": \"E_KEY_NOT_HELD\",\n  \"arg\": \"tenor\"\n}",
+  "status": 404
+}

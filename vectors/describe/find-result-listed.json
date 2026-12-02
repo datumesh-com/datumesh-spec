@@ -1,0 +1,7 @@
+{
+  "id": "describe/find-result-listed",
+  "kind": "find-result",
+  "description": "spec-0.7.1: A find result of a listed name (S2): `listed`, `mesh`, `publisher` and `last_seen`; it has no cell or slice link on this mesh. A client presents it as held elsewhere, naming the mesh, and reads the name from that mesh.",
+  "valid": true,
+  "input": "{\n  \"publisher\": \"source.example.org\",\n  \"mesh\": \"https://source.example.org\",\n  \"listed\": true,\n  \"last_seen\": \"2026-11-30\",\n  \"fn\": \"source.example.org/fx_rate\",\n  \"description\": \"The reference rate: units of quote per unit of base.\"\n}"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "invalid/describe-function-listed-string",
+  "kind": "describe",
+  "description": "spec-0.7.1: `listed` is the JSON true, not a string.",
+  "valid": false,
+  "input": "{\n  \"publisher\": \"source.example.org\",\n  \"mesh\": \"https://source.example.org\",\n  \"listed\": \"true\",\n  \"last_seen\": \"2026-11-30\",\n  \"description\": \"The reference rate: units of quote per unit of base.\",\n  \"returns\": {\n    \"unit\": {\n      \"per\": {\n        \"arg\": \"base\"\n      },\n      \"of\": {\n        \"arg\": \"quote\"\n      }\n    },\n    \"type\": \"number\"\n  },\n  \"kind\": \"function\",\n  \"fn_hash\": \"7b58ecb8fd23b644c87951d0bd609790ff547cbb23fed27186c669ce2ce0aa80\",\n  \"fn\": \"source.example.org/fx_rate\",\n  \"args\": {\n    \"quote\": {\n      \"valid\": false,\n      \"type\": \"string\"\n    },\n    \"date\": {\n      \"valid\": true,\n      \"type\": \"date\"\n    },\n    \"base\": {\n      \"valid\": false,\n      \"type\": \"string\"\n    }\n  }\n}",
+  "error": "E_DESCRIBE"
+}
