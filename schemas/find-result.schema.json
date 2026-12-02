@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://datumesh.com/schemas/1/find-result.schema.json",
   "title": "Datumesh find result (one entry of a find)",
-  "description": "SPEC.md 9.6 and 16.8, since the classes round (C2). One result of a mesh's find: its members are the mesh's, and only publisher, source and facets are checked here (publisher is the host of fn, checked by the procedure, E_DESCRIBE). Other members are the mesh's and are not constrained.",
+  "description": "SPEC.md 9.6 and 16.8, since the classes round (C2). One result of a mesh's find: its members are the mesh's, and only publisher, source and facets are checked here (publisher is the host of fn, checked by the procedure, E_DESCRIBE). Other members are the mesh's and are not constrained. Since spec-0.7.1 (S2): listed, mesh and last_seen for a listed result (with publisher); a client ignores members it does not know.",
   "type": "object",
   "properties": {
     "fn": {
@@ -17,6 +17,45 @@
     },
     "facets": {
       "$ref": "defs.schema.json#/$defs/facets"
+    },
+    "listed": {
+      "const": true,
+      "description": "spec-0.7.1 (S2, 16.8): the name is listed by this mesh from another mesh; absent on a name the mesh holds. With mesh, publisher and last_seen."
+    },
+    "mesh": {
+      "type": "string",
+      "description": "spec-0.7.1 (S2): the origin of the listed name's host, https://<host> (for an unrooted host, a loopback origin); checked by the procedure.",
+      "anyOf": [
+        {
+          "pattern": "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+        },
+        {
+          "pattern": "^http://(127\\.0\\.0\\.1|\\[::1\\]|localhost)(:[1-9][0-9]{0,4})?$"
+        }
+      ]
+    },
+    "last_seen": {
+      "$ref": "defs.schema.json#/$defs/date",
+      "description": "spec-0.7.1 (S2): the day the listing mesh last reached the name's host."
+    }
+  },
+  "dependentSchemas": {
+    "listed": {
+      "required": [
+        "last_seen",
+        "mesh",
+        "publisher"
+      ]
+    },
+    "mesh": {
+      "required": [
+        "listed"
+      ]
+    },
+    "last_seen": {
+      "required": [
+        "listed"
+      ]
     }
   }
 }

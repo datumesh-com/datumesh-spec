@@ -43,7 +43,14 @@
         "normalisation",
         "key",
         "describe",
-        "find-result"
+        "find-result",
+        "files",
+        "files-bindings",
+        "files-versions",
+        "files-members",
+        "catalog",
+        "asof-pick",
+        "key-not-held"
       ]
     },
     "description": {
@@ -105,7 +112,7 @@
     },
     "host": {
       "type": "string",
-      "description": "The host keys (keys vectors) or the mesh (mesh vectors) are resolved for; a DNS name except in invalid vectors that test that rule."
+      "description": "The host keys (keys vectors) or the mesh (mesh vectors) are resolved for; a DNS name except in invalid vectors that test that rule. Since spec-0.7.1 also the files host (files, files-* and catalog vectors)."
     },
     "env": {
       "type": "object",
@@ -114,7 +121,9 @@
         "class_descriptors": {
           "type": "array",
           "description": "Flattened class descriptors (16.2) held by hash only: no class name is bound to them (since the classes round, K5).",
-          "items": {"type": "object"}
+          "items": {
+            "type": "object"
+          }
         }
       }
     },
@@ -199,7 +208,8 @@
       ]
     },
     "outcome": {
-      "type": "string"
+      "type": "string",
+      "description": "The envelope's outcome; since spec-0.7.1 for asof-pick vectors the reader's: ok, or not_covered (a withdrawal, or no version)."
     },
     "trust": {
       "enum": [
@@ -617,7 +627,7 @@
       "additionalProperties": {
         "type": "string"
       },
-      "description": "spec-0.4.3, entitlement vectors: receipt hash to the JSON text of each input receipt, slice members included."
+      "description": "spec-0.4.3, entitlement vectors: receipt hash to the JSON text of each input receipt, slice members included. Since spec-0.7.1, asof-pick vectors: receipt hash to the JSON text of each receipt the files host serves."
     },
     "manifests": {
       "type": "object",
@@ -628,7 +638,7 @@
     },
     "name": {
       "type": "string",
-      "description": "spec-0.5.0, define vectors: the full name the descriptor is defined under (a full function name, except in invalid vectors)."
+      "description": "spec-0.5.0, define vectors: the full name the descriptor is defined under (a full function name, except in invalid vectors). Since spec-0.7.1, files-bindings and files-members vectors: the name the file is requested for."
     },
     "rule": {
       "type": "string",
@@ -672,6 +682,47 @@
         "type": "object"
       },
       "description": "spec-0.5.0, describe vectors: the method function descriptors the client holds (16.8 step 6)."
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "spec-0.7.1, files vectors: the known members of the files document (9.10), unknown ones dropped."
+    },
+    "binding": {
+      "description": "spec-0.7.1, files-bindings vectors given asof: the binding open at asof, known members only, or null when the name is unbound then.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "picked": {
+      "description": "spec-0.7.1, asof-pick vectors: the receipt hash of the version picked, or null when none is known as of asof.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "defs.schema.json#/$defs/hex64"
+        }
+      ]
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "spec-0.7.1, asof-pick vectors: the JSON text of each page of the versions file, in order."
+    },
+    "cell_id": {
+      "$ref": "defs.schema.json#/$defs/hex64",
+      "description": "spec-0.7.1, files-versions and asof-pick vectors: the cell whose versions file it is."
     }
   },
   "oneOf": [
@@ -695,7 +746,9 @@
             "excel",
             "decimal",
             "licence",
-            "normalisation"
+            "normalisation",
+            "files",
+            "asof-pick"
           ]
         }
       },
