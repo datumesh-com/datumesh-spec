@@ -113,6 +113,10 @@ class Coverage(unittest.TestCase):
             json.loads(v["input"]).get("error") for v in VECTORS if v["kind"] == "envelope" and v["valid"]}
         used |= {"E_WHATIF_NO_SOLUTION"} & {
             json.loads(v["input"]).get("fault") for v in VECTORS if v["kind"] == "envelope" and v["valid"]}
+        # spec-0.7.1: E_KEY_NOT_HELD is the reference mesh's answer at its convenience routes, in the body of a valid
+        # key-not-held vector (5.6), never an envelope's or a client's failure.
+        used |= {"E_KEY_NOT_HELD"} & {
+            json.loads(v["input"]).get("error") for v in VECTORS if v["kind"] == "key-not-held" and v["valid"]}
         self.assertEqual(set(canon.ERROR_CODES) - used, set())
         self.assertEqual(used - set(canon.ERROR_CODES), set())
 
@@ -182,6 +186,9 @@ class Coverage(unittest.TestCase):
         import gen_vectors_round_0_7  # the 0.7 round: tools/gen_vectors_round_0_7.py
 
         produced.update({v["id"]: v for v in gen_vectors_round_0_7.VECTORS})
+        import gen_vectors_0_7_1  # spec-0.7.1: tools/gen_vectors_0_7_1.py
+
+        produced.update({v["id"]: v for v in gen_vectors_0_7_1.VECTORS})
         on_disk = {v["id"]: {k: x for k, x in v.items() if k != "_file"} for v in VECTORS}
         self.assertEqual(produced, on_disk)
 
