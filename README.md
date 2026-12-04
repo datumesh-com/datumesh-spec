@@ -66,6 +66,10 @@ Two vectors are **evaluator-only**: a mesh that evaluates cell by cell, each cal
 
 This is how the vectors are read; no vector file carries a field for it. Every other `formula-eval` and `excel` vector is expected of a mesh that holds its world alone.
 
+**The full decimal set** (since `spec-0.7.2`). 4,803,045 vectors of the dialect's arithmetic are a release asset, not in the repository: [SPEC.md section 11](SPEC.md#11-test-vectors) describes them, `vectors-full/decimal/SHA256SUMS` holds their checksums, and the `decimal/sample-*` vectors are a sample of them (`python3 tools/gen_vectors_x_sample.py <the asset's directory> --check` rebuilds the sample from the asset and compares).
+
+The `exp` hard-case set (where EXP-T48 differs from the correctly rounded value) is pending: no hard case is in the sample yet.
+
 ## Integrations (design)
 
 [integrations/spreadsheets](integrations/spreadsheets/SPEC.md) specifies a future Excel add-in and Google Sheets add-on, with conversion test cases written ahead of the code. It is non-normative and not built.
