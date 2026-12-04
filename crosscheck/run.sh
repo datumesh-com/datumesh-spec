@@ -34,7 +34,7 @@ if [ "${1:-}" = "--full" ]; then
   ASSET=$(cd "$DIR" && pwd)
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
-  run_full() { docker run --rm -v "$SPEC":/spec:ro -v "$ASSET":/asset:ro -v "$WORK":/w -w /w python:3.13-slim sh -c "$1"; }
+  run_full() { docker run --rm -v "$SPEC":/spec:ro -v "$ASSET":/asset:ro -v "$WORK":/w -w /w python:3.13-slim sh -c "pip -q install pynacl==1.5.0 2>/dev/null; $1"; }
   run_full "python /spec/crosscheck/decimal_full.py /asset /spec/vectors-full/decimal/SHA256SUMS > full.jsonl"
   run_full "python -c 'import json,sys; [print(json.dumps({\"id\": v[\"id\"], \"results\": v[\"results\"]})) for v in map(json.loads, sys.stdin)]' < full.jsonl > expected.jsonl"
   run_full "python /spec/crosscheck/canon_runner.py /spec < full.jsonl > reference.jsonl"
