@@ -25,6 +25,28 @@
 #   dialect (the Rust datumesh-formula crate) to the formula set; without it the reference runs
 #   that set twice, which checks its determinism.
 set -eu
+if [ "${1:-}" = "--full" ]; then
+  # The full decimal set (spec-0.7.2, D134), a local directory holding the release asset: checked against
+  # vectors-full/decimal/SHA256SUMS, run through the reference (and FORMULA_RUNNER, when set), compared with compare.py.
+  # Only the kind decimal; the library sets are not run in this mode.
+  DIR=${2:?"usage: crosscheck/run.sh --full DIR"}
+  SPEC=$(cd "$(dirname "$0")/.." && pwd)
+  ASSET=$(cd "$DIR" && pwd)
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  run_full() { docker run --rm -v "$SPEC":/spec:ro -v "$ASSET":/asset:ro -v "$WORK":/w -w /w python:3.13-slim sh -c "$1"; }
+  run_full "python /spec/crosscheck/decimal_full.py /asset /spec/vectors-full/decimal/SHA256SUMS > full.jsonl"
+  run_full "python -c 'import json,sys; [print(json.dumps({\"id\": v[\"id\"], \"results\": v[\"results\"]})) for v in map(json.loads, sys.stdin)]' < full.jsonl > expected.jsonl"
+  run_full "python /spec/crosscheck/canon_runner.py /spec < full.jsonl > reference.jsonl"
+  echo "== decimal (full set): reference"
+  run_full "python /spec/crosscheck/compare.py expected=expected.jsonl reference=reference.jsonl"
+  if [ -n "${FORMULA_RUNNER:-}" ]; then
+    echo "== decimal (full set): FORMULA_RUNNER"
+    sh -c "$FORMULA_RUNNER" < "$WORK/full.jsonl" > "$WORK/implementation.jsonl"
+    run_full "python /spec/crosscheck/compare.py expected=expected.jsonl implementation=implementation.jsonl"
+  fi
+  exit 0
+fi
 LIBS=${LIBS:-0.5.0}
 N=${1:-1000}
 SEED=${2:-7}
