@@ -263,9 +263,34 @@ def _reject_surrogates(value, path="$"):
 
 
 def jcs(value):
-    parts = []
-    _jcs(value, parts)
-    return "".join(parts).encode("utf-8")
+    # Fast path (speed-up, spec-0.7.2-x): for a plain value with no numbers and only ASCII member names,
+    # json.dumps writes the same bytes as _jcs. Anything else, and any doubt (a lone surrogate, which the
+    # strict encode refuses; an exception of any kind), goes to jcs_reference, which gives the same bytes or
+    # the same exception as it always did.
+    try:
+        if _plain_for_json(value):
+            return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except Exception:  # noqa: BLE001  (fall back: the reference decides, and raises what it always raised)
+        pass
+    return jcs_reference(value)
+
+
+def _plain_for_json(value):
+    """True for None, bool, str, list and dict (exact types) with str member names that are ASCII."""
+    t = type(value)
+    if value is None or t is bool or t is str:
+        return True
+    if t is list:
+        for item in value:
+            if not _plain_for_json(item):
+                return False
+        return True
+    if t is dict:
+        for key, item in value.items():
+            if type(key) is not str or not key.isascii() or not _plain_for_json(item):
+                return False
+        return True
+    return False
 
 
 def jcs_reference(value):
