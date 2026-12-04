@@ -58,6 +58,8 @@ def op_of(name):
     """The op of the kind decimal for a file of the full set."""
     if name == "powi":
         return "power"
+    if name == HARD_FILE:  # the exp cases whose algorithm result differs from the correctly rounded one
+        return "exp"
     if name in YF:
         return "year_fraction"
     if name in CONV:
