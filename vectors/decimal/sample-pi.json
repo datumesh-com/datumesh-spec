@@ -1,0 +1,17 @@
+{
+  "id": "decimal/sample-pi",
+  "kind": "decimal",
+  "description": "spec-0.7.2: a sample of the full decimal set (vectors/decimal/SHA256SUMS), 1 lines of pi.jsonl.gz chosen by tools/gen_vectors_x_sample.py: every class, outcome and stratum, the range limit, ties and halves; each case's result to the last digit (SPEC 15.9, 15.9.4).",
+  "valid": true,
+  "op": "pi",
+  "source": "pi.jsonl.gz",
+  "lines": [
+    1
+  ],
+  "cases": [
+    []
+  ],
+  "results": [
+    "3.141592653589793238462643383279503"
+  ]
+}
