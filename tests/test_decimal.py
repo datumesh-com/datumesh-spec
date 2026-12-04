@@ -401,7 +401,8 @@ class DecimalVectors(unittest.TestCase):
 
     def test_vectors(self):
         from helpers import canon
-        vectors = [v for v in canon.load_vectors() if v["kind"] == "decimal"]
+        # spec-0.7.2: the sample of the full decimal set (decimal/sample-*) is tests/test_spec_0_7_2_x.py's.
+        vectors = [v for v in canon.load_vectors() if v["kind"] == "decimal" and not v["id"].startswith("decimal/sample-")]
         self.assertEqual({v["op"] for v in vectors}, {"add", "sub", "mul", "div", "power", "sqrt", "exp", "ln", "pow",
                                                       "sin", "cos", "atan2", "haversine", "sum", "mean", "median",
                                                       "stdev", "stdev_p", "round", "mod"})
