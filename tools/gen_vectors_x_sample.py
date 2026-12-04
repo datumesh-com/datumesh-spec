@@ -2,19 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """spec-0.7.2: a sample of the full decimal set, in the kind `decimal` (SPEC 11, 15.9, 15.9.4).
 
-The full decimal set is 4,803,045 vectors in 53 gzip files of JSON lines (one vector per line: `i`, `op`, `args`,
+The full decimal set is 4,803,056 vectors in 53 gzip files of JSON lines (one vector per line: `i`, `op`, `args`,
 `class`, `result`; compound lines carry `expr`), written by tools/gen_decimal_full.py from the spec text and checked
 against two references (tools/fdecimal.py with tools/formula.py, and tools/decimal_ref.py). It is too large for git:
-it is a release asset, and its checksums are vectors/decimal/SHA256SUMS. This script reads it from a directory given
-as an argument and writes about 500 vectors per file as `vectors/decimal/sample-<file>.json`.
+it is a release asset, and its checksums are vectors-full/decimal/SHA256SUMS. This script reads it from a directory
+given as an argument and writes about 500 vectors per file as `vectors/decimal/sample-<file>.json`.
 
 The selection is deterministic and the same from the original archive and from the release asset:
-- excluded: any line with an operand over 128 characters, and the 11 `atan2` lines 14042, 17476, 38719, 40162,
-  55810, 59353, 64725, 75103, 80361, 85604 and 89031 (in the first archive their operand had 129 characters, which no
-  evaluator can receive; a later archive draws them again, marked `redrawn`, not yet taken in), every `exp` hard case (a line marked `hard`, the
-  whole of `exp_hard_x55.jsonl.gz`, and any `exp` case whose result differs from Python decimal's correctly rounded
-  value): the hard-case set is pending (vectors/decimal/README.md);
-- kept in full: every `neg` line whose result is `E_FORMULA_RANGE` (a 128-character positive operand, 15.9.2);
+- excluded: any line with an operand over 128 characters (none in the release asset: the 11 `atan2` lines 14042,
+  17476, 38719, 40162, 55810, 59353, 64725, 75103, 80361, 85604 and 89031, whose operand had 129 characters in the
+  first archive, were drawn again with canonical operands and carry `redrawn`; they are eligible like any other);
+- kept in full: every `exp` hard case, where the algorithm's result differs from the correctly rounded one (15.9.3):
+  the 61 lines of `exp.jsonl.gz` marked `hard`, and all 55 lines of `exp_hard_x55.jsonl.gz`, 116 in all (its own
+  sample file, op `exp`); and every `neg` line whose result is `E_FORMULA_RANGE` (a 128-character positive operand,
+  15.9.2);
 - kept per stratum: the first 3 lines (by `i`) of every stratum, a stratum being the line's class, its outcome (the
   fault code, or a value) and the features listed in `features()` below (ties, halves, month ends, the range limit,
   signs, members all equal, exact keys, ...), so every class, every fault code and the extremes appear;
@@ -94,16 +95,19 @@ def strings(x):
         yield x
 
 
-ATAN2_LEFT_OUT = frozenset({14042, 17476, 38719, 40162, 55810, 59353, 64725, 75103, 80361, 85604, 89031})
+ATAN2_REDRAWN = frozenset({14042, 17476, 38719, 40162, 55810, 59353, 64725, 75103, 80361, 85604, 89031})
 
 
 def receivable(line):
-    """Every operand is at most 128 characters (an input over the canonical form's limit is rejected first), and the
-    line is not one of the 11 atan2 lines left out for now: in the first archive their x = -y had 129 characters; the
-    experiments session has since drawn them again (marked `redrawn`), and they stay out until that is taken in."""
-    if line["op"] == "atan2" and (line["i"] in ATAN2_LEFT_OUT or "redrawn" in line):
-        return False
+    """Every operand is at most 128 characters: an input over the canonical form's limit is rejected first, so no
+    evaluator can receive it. (The 11 atan2 lines ATAN2_REDRAWN, whose x = -y had 129 characters in the first archive,
+    were drawn again with canonical operands and pass.)"""
     return all(len(s) <= 128 for s in strings(line["args"]))
+
+
+def hard(line):
+    """An exp hard case: the line carries `hard` (the correctly rounded value beside the algorithm's)."""
+    return "hard" in line
 
 
 def _date(s):
@@ -196,13 +200,10 @@ def mpdecimal(op, case):
         return None
 
 
-def select(name, lines, hard_args=frozenset()):
+def select(name, lines):
     """The chosen lines of one file, in `i` order."""
     pool = [ln for ln in lines if receivable(ln)]
-    if name == "exp":
-        pool = [ln for ln in pool if "hard" not in ln and ln["args"][0] not in hard_args
-                and (ln["result"].startswith("E_") or mpdecimal("exp", ln["args"]) == ln["result"])]
-    keep = {ln["i"] for ln in pool if name == "neg" and ln["result"] == "E_FORMULA_RANGE"}
+    keep = {ln["i"] for ln in pool if hard(ln) or (name == "neg" and ln["result"] == "E_FORMULA_RANGE")}
     seen = {}
     for ln in pool:
         outcome = ln["result"] if ln["result"].startswith("E_") else "value"
@@ -220,9 +221,9 @@ def vector(name, chosen):
     op = op_of(name)
     cases = [case_of(name, ln) for ln in chosen]
     vec = {"id": "decimal/sample-" + name.replace("_", "-").lower(), "kind": "decimal",
-           "description": PREFIX + f"a sample of the full decimal set (vectors/decimal/SHA256SUMS), {len(cases)} lines of "
-           f"{name}.jsonl.gz chosen by tools/gen_vectors_x_sample.py: every class, outcome and stratum, the range "
-           "limit, ties and halves; each case's result to the last digit (SPEC 15.9, 15.9.4).",
+           "description": PREFIX + "a sample of the full decimal set (vectors-full/decimal/SHA256SUMS), "
+           f"{len(cases)} lines of {name}.jsonl.gz chosen by tools/gen_vectors_x_sample.py: every class, outcome and "
+           "stratum, the range limit, ties and halves; each case's result to the last digit (SPEC 15.9, 15.9.4).",
            "valid": True, "op": op, "source": name + ".jsonl.gz", "lines": [ln["i"] for ln in chosen], "cases": cases}
     results = [ln["result"] for ln in chosen]
     if op in MPDECIMAL_OPS:
@@ -234,9 +235,7 @@ def vector(name, chosen):
 
 
 def build(archive):
-    files = read_archive(archive)
-    hard_args = frozenset(ln["args"][0] for ln in files.pop(HARD_FILE, []))
-    return [vector(name, select(name, lines, hard_args)) for name, lines in sorted(files.items())]
+    return [vector(name, select(name, lines)) for name, lines in sorted(read_archive(archive).items())]
 
 
 def text(vec):
