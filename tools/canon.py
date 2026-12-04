@@ -268,6 +268,13 @@ def jcs(value):
     return "".join(parts).encode("utf-8")
 
 
+def jcs_reference(value):
+    """Today's jcs, kept as written: the reference that tests/test_canon_fast_path.py compares jcs with."""
+    parts = []
+    _jcs(value, parts)
+    return "".join(parts).encode("utf-8")
+
+
 def _jcs(value, out):
     if value is None:
         out.append("null")
