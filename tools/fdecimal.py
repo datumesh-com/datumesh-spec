@@ -182,7 +182,8 @@ def div(a, b):
 
 
 def neg(a):
-    return Dec(-a.c, a.e)
+    """Unary minus (15.9.2): the range rule applies, so the negation of a positive 128-character number fails."""
+    return _check_range(Dec(-a.c, a.e))
 
 
 def abs_(a):
@@ -359,6 +360,11 @@ TRIG_LIMIT = Dec.parse("1000000")  # abs(x) in radians for sin and cos
 EXP_LIMIT = Dec.parse("300")
 
 
+def _wneg(a):
+    """Negation of a 40-digit working value: no range rule (only the final result has one)."""
+    return Dec(-a.c, a.e)
+
+
 def _w(c, e):
     return round_exact(c, e, WORK, check=False)
 
@@ -492,18 +498,18 @@ def _sin_cos_reduced(x):
     r2 = wmul(r, r)
     s, t = r, r
     for j in range(1, TRIG_TERMS):
-        t = neg(wdiv(wmul(t, r2), Dec((2 * j) * (2 * j + 1), 0)))
+        t = _wneg(wdiv(wmul(t, r2), Dec((2 * j) * (2 * j + 1), 0)))
         if _negligible(t, s):
             break
         s = wadd(s, t)
     c, t = Dec(1, 0), Dec(1, 0)
     for j in range(1, TRIG_TERMS):
-        t = neg(wdiv(wmul(t, r2), Dec((2 * j - 1) * (2 * j), 0)))
+        t = _wneg(wdiv(wmul(t, r2), Dec((2 * j - 1) * (2 * j), 0)))
         if _negligible(t, c):
             break
         c = wadd(c, t)
     q = k % 4
-    return [(s, c), (c, neg(s)), (neg(s), neg(c)), (neg(c), s)][q]
+    return [(s, c), (c, _wneg(s)), (_wneg(s), _wneg(c)), (_wneg(c), s)][q]
 
 
 def sin40(x):
@@ -548,7 +554,7 @@ def atan2_40(y, x):
     if x.c < 0:
         angle = wsub(PI, angle)
     if y.c < 0:
-        angle = neg(angle)
+        angle = _wneg(angle)
     return angle
 
 
