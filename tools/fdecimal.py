@@ -607,6 +607,92 @@ def deg_to_rad40(x):
 # ---------------------------------------------------------------------------
 # Decimal vectors (SPEC 11, kind decimal): one operation over many cases.
 
+def _date(text):
+    import datetime
+    return datetime.date(int(text[:4]), int(text[5:7]), int(text[8:]))
+
+
+def _cmp_code(a, b):
+    """SPEC 11, cmp: the sum of 1 (<), 2 (<=), 4 (>), 8 (>=), 16 (=) and 32 (<>) over those that hold."""
+    c = cmp(a, b)
+    return str(sum(w for w, ok in ((1, c < 0), (2, c <= 0), (4, c > 0), (8, c >= 0), (16, c == 0), (32, c != 0))
+                   if ok))
+
+
+def _business_days(a, b):
+    """SPEC 15.7 with no calendar: Saturday and Sunday are the weekend; both ends count; negative when reversed."""
+    import datetime
+    sign = 1
+    if a > b:
+        a, b, sign = b, a, -1
+    n = sum(1 for o in range(a.toordinal(), b.toordinal() + 1)
+            if datetime.date.fromordinal(o).isoweekday() <= 5)
+    return Dec.of_int(sign * n)
+
+
+def _interpolate(pairs, x):
+    """SPEC 15.7, linear: a key equal to x gives its value; otherwise v0 + ((v1 - v0) * (x - x0)) / (x1 - x0), each
+    operation rounded once, from the nearest keys below and above; no key on one side is E_FORMULA_ABSENT."""
+    pairs = sorted(((Dec.parse(k), Dec.parse(v)) for k, v in pairs), key=lambda kv: kv[0].fraction())
+    x = Dec.parse(x)
+    for k, v in pairs:
+        if k == x:
+            return v
+    below = [kv for kv in pairs if kv[0].fraction() < x.fraction()]
+    above = [kv for kv in pairs if kv[0].fraction() > x.fraction()]
+    if not below or not above:
+        raise ArithmeticFault("E_FORMULA_ABSENT", "no key on one side of x")
+    (x0, v0), (x1, v1) = below[-1], above[0]
+    return add(v0, div(mul(sub(v1, v0), sub(x, x0)), sub(x1, x0)))
+
+
+def _convert(x, source, target):
+    """SPEC 15.9.2 and 15.10: the exact factor product and quotient rounded once; degC and K by one addition."""
+    if (source, target) == ("degC", "K"):
+        return add(x, Dec.parse("273.15"))
+    if (source, target) == ("K", "degC"):
+        return sub(x, Dec.parse("273.15"))
+    from formula import CONVERT  # the factor groups of the dialect (formula.py imports this module)
+    for group in CONVERT.values():
+        if source in group and target in group:
+            return round_fraction(x.fraction() * group[source] / group[target])
+    raise ValueError((source, target))
+
+
+def _expr(text, values):
+    """SPEC 11, expr: a fully parenthesised expression over + - * / and names, each operation rounded as the dialect
+    does; the left operand is evaluated before the right, so the first fault is the result."""
+    import re
+    tokens = re.findall(r"[()+*/-]|[a-z][a-z0-9_]*", text)
+    pos = 0
+
+    def node():
+        nonlocal pos
+        t = tokens[pos]
+        pos += 1
+        if t == "(":
+            left = node()
+            op = tokens[pos]
+            pos += 1
+            right = node()
+            if tokens[pos] != ")":
+                raise ValueError(text)
+            pos += 1
+            return (op, left, right)
+        return Dec.parse(values[t])
+
+    tree = node()
+
+    def ev(t):
+        if isinstance(t, Dec):
+            return t
+        op, left, right = t
+        a = ev(left)
+        b = ev(right)
+        return {"+": add, "-": sub, "*": mul, "/": div}[op](a, b)
+    return ev(tree)
+
+
 def run_case(op, args):
     """The canonical result of one case, or its fault code."""
     try:
@@ -614,9 +700,41 @@ def run_case(op, args):
             return str(power(Dec.parse(args[0]), int(args[1])))
         if op == "round":
             return str(round_away(Dec.parse(args[0]), int(args[1])))
+        if op == "round_up":
+            return str(round_up(Dec.parse(args[0]), int(args[1])))
+        if op == "round_down":
+            return str(round_down(Dec.parse(args[0]), int(args[1])))
+        if op == "cmp":
+            return _cmp_code(Dec.parse(args[0]), Dec.parse(args[1]))
+        if op in ("year", "month", "day", "weekday"):
+            d = _date(args[0])
+            return str(Dec.of_int({"year": d.year, "month": d.month, "day": d.day,
+                                   "weekday": d.isoweekday()}[op]))
+        if op == "business_days":
+            return str(_business_days(_date(args[0]), _date(args[1])))
+        if op == "year_fraction":
+            from formula import year_fraction
+            return str(round_fraction(year_fraction(_date(args[0]), _date(args[1]), args[2])))
+        if op == "interpolate":
+            return str(_interpolate(args[0], args[1]))
+        if op == "convert":
+            return str(_convert(Dec.parse(args[0]), args[1], args[2]))
+        if op == "expr":
+            return str(_expr(args[0], args[1]))
+        if op == "pi":
+            return str(final(PI))
+        if op in ("count", "min", "max"):
+            xs = [Dec.parse(a) for a in args]
+            if op == "count":
+                return str(len(xs))
+            if not xs:
+                raise ArithmeticFault("E_FORMULA_EMPTY", f"{op} of no members")
+            pick = min if op == "min" else max
+            return str(pick(xs, key=lambda d: d.fraction()))
         xs = [Dec.parse(a) for a in args]
         fn = {"add": add, "sub": sub, "mul": mul, "div": div, "sqrt": sqrt, "exp": exp, "ln": ln, "pow": pow_frac,
-              "sin": sin, "cos": cos, "atan2": atan2, "haversine": haversine, "mod": mod}.get(op)
+              "sin": sin, "cos": cos, "atan2": atan2, "haversine": haversine, "mod": mod, "neg": neg, "abs": abs_,
+              "floor": floor, "ceiling": ceiling}.get(op)
         if fn is not None:
             return str(fn(*xs))
         if op == "stdev_p":
