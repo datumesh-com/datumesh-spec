@@ -9,13 +9,13 @@ it is a release asset, and its checksums are vectors-full/decimal/SHA256SUMS. Th
 given as an argument and writes about 500 vectors per file as `vectors/decimal/sample-<file>.json`.
 
 The selection is deterministic and the same from the original archive and from the release asset:
-- excluded: any line with an operand over 128 characters (none in the release asset: the 11 `atan2` lines 14042,
-  17476, 38719, 40162, 55810, 59353, 64725, 75103, 80361, 85604 and 89031, whose operand had 129 characters in the
-  first archive, were drawn again with canonical operands and carry `redrawn`; they are eligible like any other);
+- excluded: any line with an operand over 128 characters (none in the release asset);
 - kept in full: every `exp` hard case, where the algorithm's result differs from the correctly rounded one (15.9.3):
   the 61 lines of `exp.jsonl.gz` marked `hard`, and all 55 lines of `exp_hard_x55.jsonl.gz`, 116 in all (its own
-  sample file, op `exp`); and every `neg` line whose result is `E_FORMULA_RANGE` (a 128-character positive operand,
-  15.9.2);
+  sample file, op `exp`); the 11 `atan2` lines 14042, 17476, 38719, 40162, 55810, 59353, 64725, 75103, 80361, 85604
+  and 89031, the lines that crossed the 128-character limit (their x = -y had 129 characters in the first archive;
+  they were drawn again with canonical operands and carry `redrawn`); and every `neg` line whose result is
+  `E_FORMULA_RANGE` (a 128-character positive operand, 15.9.2);
 - kept per stratum: the first 3 lines (by `i`) of every stratum, a stratum being the line's class, its outcome (the
   fault code, or a value) and the features listed in `features()` below (ties, halves, month ends, the range limit,
   signs, members all equal, exact keys, ...), so every class, every fault code and the extremes appear;
@@ -101,7 +101,7 @@ ATAN2_REDRAWN = frozenset({14042, 17476, 38719, 40162, 55810, 59353, 64725, 7510
 def receivable(line):
     """Every operand is at most 128 characters: an input over the canonical form's limit is rejected first, so no
     evaluator can receive it. (The 11 atan2 lines ATAN2_REDRAWN, whose x = -y had 129 characters in the first archive,
-    were drawn again with canonical operands and pass.)"""
+    were drawn again with canonical operands and pass; select() keeps them in full.)"""
     return all(len(s) <= 128 for s in strings(line["args"]))
 
 
@@ -203,7 +203,8 @@ def mpdecimal(op, case):
 def select(name, lines):
     """The chosen lines of one file, in `i` order."""
     pool = [ln for ln in lines if receivable(ln)]
-    keep = {ln["i"] for ln in pool if hard(ln) or (name == "neg" and ln["result"] == "E_FORMULA_RANGE")}
+    keep = {ln["i"] for ln in pool
+            if hard(ln) or "redrawn" in ln or (name == "neg" and ln["result"] == "E_FORMULA_RANGE")}
     seen = {}
     for ln in pool:
         outcome = ln["result"] if ln["result"].startswith("E_") else "value"
