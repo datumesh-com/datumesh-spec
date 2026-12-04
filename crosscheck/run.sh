@@ -35,15 +35,24 @@ if [ "${1:-}" = "--full" ]; then
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
   run_full() { docker run --rm -v "$SPEC":/spec:ro -v "$ASSET":/asset:ro -v "$WORK":/w -w /w python:3.13-slim sh -c "pip -q install pynacl==1.5.0 2>/dev/null; $1"; }
+  cat > "$WORK/compare-chunks.sh" <<'CHUNKS'
+set -eu
+# compare.py loads its inputs whole, so the full set is compared in aligned chunks of 200,000 lines
+split -l 200000 "$1" expected.part.
+split -l 200000 "$2" other.part.
+for e in expected.part.*; do
+  python /spec/crosscheck/compare.py expected="$e" "$3=other.part.${e#expected.part.}"
+done
+CHUNKS
   run_full "python /spec/crosscheck/decimal_full.py /asset /spec/vectors-full/decimal/SHA256SUMS > full.jsonl"
   run_full "python -c 'import json,sys; [print(json.dumps({\"id\": v[\"id\"], \"results\": v[\"results\"]})) for v in map(json.loads, sys.stdin)]' < full.jsonl > expected.jsonl"
   run_full "python /spec/crosscheck/canon_runner.py /spec < full.jsonl > reference.jsonl"
   echo "== decimal (full set): reference"
-  run_full "python /spec/crosscheck/compare.py expected=expected.jsonl reference=reference.jsonl"
+  run_full "sh /w/compare-chunks.sh expected.jsonl reference.jsonl reference"
   if [ -n "${FORMULA_RUNNER:-}" ]; then
     echo "== decimal (full set): FORMULA_RUNNER"
     sh -c "$FORMULA_RUNNER" < "$WORK/full.jsonl" > "$WORK/implementation.jsonl"
-    run_full "python /spec/crosscheck/compare.py expected=expected.jsonl implementation=implementation.jsonl"
+    run_full "sh /w/compare-chunks.sh expected.jsonl implementation.jsonl implementation"
   fi
   exit 0
 fi
