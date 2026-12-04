@@ -2746,8 +2746,12 @@ class Answer:
     __slots__ = ("receipt", "hash", "value", "tx", "asof", "text", "withdrawn")
 
     def __init__(self, receipt):
+        self._fill(receipt, canon.receipt_hash(receipt))
+
+    def _fill(self, receipt, h):
+        """The fields of an answer whose hash is already known (a World keeps it with the receipt)."""
         self.receipt = receipt
-        self.hash = canon.receipt_hash(receipt)
+        self.hash = h
         self.withdrawn = "withdrawn" in receipt
         self.value = None if self.withdrawn else untyped({"type": receipt["type"], "value": receipt["value"]})
         self.tx, self.asof = receipt["tx"], receipt["asof"]
@@ -2810,8 +2814,17 @@ class World:
     def add_receipt(self, r):
         cell = r["cell"]
         cid = canon.sha256_hex(canon.jcs(cell))
-        self.by_hash.setdefault(cell["fn_hash"], {}).setdefault(cid, []).append(r)
+        # [receipt, hash], the hash filled in when first read (the receipt is this world's snapshot)
+        self.by_hash.setdefault(cell["fn_hash"], {}).setdefault(cid, []).append([r, None])
         self.memo = {}
+
+    def _answer_of(self, entry):
+        """The Answer of a stored [receipt, hash] entry; its hash is computed once and kept with the entry."""
+        if entry[1] is None:
+            entry[1] = canon.receipt_hash(entry[0])
+        a = Answer.__new__(Answer)
+        a._fill(entry[0], entry[1])
+        return a
 
     def charge(self, n):
         self.fuel_left -= n
@@ -2913,10 +2926,11 @@ class World:
             raise err
 
     def stored_answer(self, fn_hash, cid, asof):
-        versions = [r for r in self.by_hash.get(fn_hash, {}).get(cid, []) if r["tx"] <= asof and r["asof"] <= asof]
+        versions = [e for e in self.by_hash.get(fn_hash, {}).get(cid, [])
+                    if e[0]["tx"] <= asof and e[0]["asof"] <= asof]
         if not versions:
             return None
-        return Answer(max(versions, key=lambda r: (r["tx"], r["asof"])))
+        return self._answer_of(max(versions, key=lambda e: (e[0]["tx"], e[0]["asof"])))
 
     @deep
     def get(self, fq, args, asof, fuel=None):
@@ -3256,7 +3270,7 @@ class Context:
         if descriptor["code"]["lang"] == "stored":
             ns, _, fn = ref.fq.rpartition("/")
             for cid, versions in world.by_hash.get(fn_hash, {}).items():
-                cell = versions[0]["cell"]
+                cell = versions[0][0]["cell"]
                 if (cell["ns"], cell["fn"]) != (ns, fn):  # one descriptor can serve two names
                     continue
                 cell_args = cell["args"]
@@ -3627,8 +3641,8 @@ class Context:
         ns, _, fn = fq.rpartition("/")
         cell = {"args": args, "fn": fn, "fn_hash": fn_hash, "ns": ns}
         cid = canon.sha256_hex(canon.jcs(cell))
-        versions = [Answer(r) for r in self.world.by_hash.get(fn_hash, {}).get(cid, [])
-                    if f <= r["tx"] <= t and r["asof"] <= self.A]
+        versions = [self.world._answer_of(e) for e in self.world.by_hash.get(fn_hash, {}).get(cid, [])
+                    if f <= e[0]["tx"] <= t and e[0]["asof"] <= self.A]
         versions.sort(key=lambda a: a.tx)
         obj = {"cell": cell, "from": f, "to": t}
         hashes = [a.hash for a in versions]
