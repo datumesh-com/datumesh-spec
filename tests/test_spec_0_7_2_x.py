@@ -8,8 +8,9 @@ Written by the test writer before the implementation (CONTRACT-spec-0.7.2-x.md).
 (b) The sample vectors `decimal/sample-*` (tools/gen_vectors_x_sample.py): 53 files, 25,556 cases, the ops of the
     kind decimal's table (11); every case agrees with tools/fdecimal.py (run_case, through tools/canon.py), which
     must know the new ops (it may hand dates, year_fraction, interpolate, convert and expr to tools/formula.py).
-    Kept in full: the 116 exp hard cases (61 in sample-exp, the 55 of sample-exp-hard-x55) and the 124 neg range
-    cases. The 11 redrawn atan2 lines (gen_vectors_x_sample.ATAN2_REDRAWN) are eligible like any other.
+    Kept in full: the 116 exp hard cases (61 in sample-exp, the 55 of sample-exp-hard-x55), the 11 redrawn atan2
+    lines (gen_vectors_x_sample.ATAN2_REDRAWN, the lines that crossed the 128-character limit) and the 124 neg
+    range cases.
 (c) The second reference tools/decimal_ref.py (the experiments' ref.py, as written) agrees with every sample case.
 (d) tools/gen_decimal_full.py (the experiments' gen.py, importing decimal_ref as ref) regenerates the first cases
     of every file; they equal the sample's lines with those numbers, and tools/fdecimal.py agrees with them.
@@ -200,6 +201,13 @@ class SampleVectors(unittest.TestCase):
     def test_kept(self):
         atan2 = BY_SOURCE["atan2"]
         self.assertLessEqual(max(len(a) for c in atan2["cases"] for a in c), 128)
+        # the 11 redrawn atan2 lines, in full: x = -y still, both operands canonical (4 to 105 characters)
+        at = dict(zip(atan2["lines"], atan2["cases"]))
+        self.assertLessEqual(XS.ATAN2_REDRAWN, set(at))
+        self.assertEqual(len(XS.ATAN2_REDRAWN), 11)
+        for i in sorted(XS.ATAN2_REDRAWN):
+            y, x = at[i]
+            self.assertEqual(x, y[1:] if y.startswith("-") else "-" + y, i)
         self.assertTrue(all(len(a) <= 128 for v in SAMPLES for a in XS.strings(v["cases"])))
         # the exp hard cases: every one counted, each the algorithm's result beside a different correctly rounded one
         for name, n in HARD_CASES.items():
@@ -338,6 +346,7 @@ class FullSet(unittest.TestCase):
         for ln in redrawn:
             self.assertTrue(XS.receivable(ln))
             self.assertEqual(ln["args"][0], ("-" + ln["args"][1]).replace("--", ""))  # x = -y still
+            self.assertIn(ln["i"], XS.ATAN2_REDRAWN)
         self.assertTrue(all(XS.receivable(ln) for lines in files.values() for ln in lines))
         # the exp hard cases: 116 marked lines, each correctly_rounded what mpdecimal gives and not the result
         for name, n in HARD_CASES.items():
