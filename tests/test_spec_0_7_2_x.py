@@ -5,11 +5,11 @@ Written by the test writer before the implementation (CONTRACT-spec-0.7.2-x.md).
 
 (a) Negation and the range rule: tools/fdecimal.py's neg raises E_FORMULA_RANGE for a positive operand of 128
     characters (15.9.2), at fdecimal, at run_case and through the evaluator (tools/formula.py).
-(b) The sample vectors `decimal/sample-*` (tools/gen_vectors_x_sample.py): 52 files, 25,501 cases, the ops of the
+(b) The sample vectors `decimal/sample-*` (tools/gen_vectors_x_sample.py): 53 files, 25,556 cases, the ops of the
     kind decimal's table (11); every case agrees with tools/fdecimal.py (run_case, through tools/canon.py), which
     must know the new ops (it may hand dates, year_fraction, interpolate, convert and expr to tools/formula.py).
-    Left out: the 11 atan2 lines (gen_vectors_x_sample.ATAN2_LEFT_OUT) and every exp hard case; kept: the 124 neg
-    range cases.
+    Kept in full: the 116 exp hard cases (61 in sample-exp, the 55 of sample-exp-hard-x55) and the 124 neg range
+    cases. The 11 redrawn atan2 lines (gen_vectors_x_sample.ATAN2_REDRAWN) are eligible like any other.
 (c) The second reference tools/decimal_ref.py (the experiments' ref.py, as written) agrees with every sample case.
 (d) tools/gen_decimal_full.py (the experiments' gen.py, importing decimal_ref as ref) regenerates the first cases
     of every file; they equal the sample's lines with those numbers, and tools/fdecimal.py agrees with them.
@@ -48,7 +48,8 @@ SAMPLES = sorted((v for v in canon.load_vectors() if v["id"].startswith("decimal
 BY_SOURCE = {v["source"][:-len(".jsonl.gz")]: v for v in SAMPLES}
 WIDE = decimal.Context(prec=1000, rounding=decimal.ROUND_HALF_EVEN, Emin=-999999, Emax=999999)
 FULL_FILES = 53
-FULL_VECTORS = 4803045
+FULL_VECTORS = 4803056
+HARD_CASES = {"exp": 61, "exp_hard_x55": 55}  # 116, the user's ruling of 4 Dec
 REGENERATE = 40  # cases per file regenerated in (d)
 
 NEW_OPS = {"round_up", "round_down", "neg", "abs", "floor", "ceiling", "pi", "cmp", "count", "min", "max", "year",
@@ -175,8 +176,8 @@ class NegationRange(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------------------- (b)
 class SampleVectors(unittest.TestCase):
     def test_files_and_counts(self):
-        self.assertEqual(len(SAMPLES), 52)
-        self.assertEqual(sum(len(v["cases"]) for v in SAMPLES), 25501)
+        self.assertEqual(len(SAMPLES), 53)
+        self.assertEqual(sum(len(v["cases"]) for v in SAMPLES), 25556)
         self.assertEqual({v["op"] for v in SAMPLES}, OLD_OPS | NEW_OPS)
         for vec in SAMPLES:
             with self.subTest(vec["id"]):
@@ -185,7 +186,7 @@ class SampleVectors(unittest.TestCase):
                 self.assertEqual(len(vec["cases"]), len(vec["results"]))
                 self.assertEqual(len(vec["cases"]), len(vec["lines"]))
                 self.assertEqual(vec["lines"], sorted(set(vec["lines"])))
-                self.assertEqual(len(vec["cases"]), 1 if vec["op"] == "pi" else 500)
+                self.assertEqual(len(vec["cases"]), {"pi": 1, "exp_hard_x55": 55}.get(vec["source"][:-9], 500))
                 self.assertEqual(vec["op"], XS.op_of(vec["source"][:-len(".jsonl.gz")]))
                 if vec["op"] in XS.MPDECIMAL_OPS:
                     self.assertEqual(len(vec["mpdecimal"]), len(vec["cases"]))
@@ -196,16 +197,21 @@ class SampleVectors(unittest.TestCase):
             with self.subTest(vec["id"]):
                 self.assertEqual(canon.check_vector(vec), [])
 
-    def test_left_out_and_kept(self):
+    def test_kept(self):
         atan2 = BY_SOURCE["atan2"]
-        self.assertFalse(set(atan2["lines"]) & XS.ATAN2_LEFT_OUT)
         self.assertLessEqual(max(len(a) for c in atan2["cases"] for a in c), 128)
-        exp = BY_SOURCE["exp"]
-        self.assertEqual(exp["hard_cases"], 0)  # the hard-case set is pending: none in the sample
-        for r, m in zip(exp["results"], exp["mpdecimal"]):
-            if not r.startswith("E_"):
-                self.assertEqual(r, m)
-        self.assertNotIn("exp_hard_x55", BY_SOURCE)
+        self.assertTrue(all(len(a) <= 128 for v in SAMPLES for a in XS.strings(v["cases"])))
+        # the exp hard cases: every one counted, each the algorithm's result beside a different correctly rounded one
+        for name, n in HARD_CASES.items():
+            with self.subTest(name):
+                vec = BY_SOURCE[name]
+                self.assertEqual(vec["op"], "exp")
+                diff = [i for i, r, m in zip(vec["lines"], vec["results"], vec["mpdecimal"])
+                        if m is not None and not r.startswith("E_") and r != m]
+                self.assertEqual(len(diff), n)
+                self.assertEqual(vec["hard_cases"], n)
+        self.assertEqual(sum(v.get("hard_cases", 0) for v in SAMPLES if v["op"] == "exp"), 116)
+        self.assertEqual(BY_SOURCE["exp_hard_x55"]["lines"], list(range(1, 56)))  # the whole file
         neg = BY_SOURCE["neg"]
         ranges = [c for c, r in zip(neg["cases"], neg["results"]) if r == "E_FORMULA_RANGE"]
         self.assertEqual(len(ranges), 124)
@@ -307,7 +313,7 @@ class FullSet(unittest.TestCase):
         self.assertEqual(len(sums), FULL_FILES)
         self.assertTrue(all(len(h) == 64 and set(h) <= set("0123456789abcdef") for h in sums.values()))
         names = {f[:-len(".jsonl.gz")] for f in sums}
-        self.assertEqual(names - {"exp_hard_x55"}, set(BY_SOURCE))
+        self.assertEqual(names, set(BY_SOURCE))
         self.assertEqual(SUMS.read_text(), "".join(f"{sums[f]}  {f}\n" for f in sorted(sums)))
 
     def asset(self):
@@ -326,11 +332,28 @@ class FullSet(unittest.TestCase):
         d = self.asset()
         files = XS.read_archive(d)
         self.assertEqual(sum(len(v) for v in files.values()), FULL_VECTORS)
-        self.assertFalse({ln["i"] for ln in files["atan2"]} & XS.ATAN2_LEFT_OUT)
-        hard = frozenset(ln["args"][0] for ln in files.pop(XS.HARD_FILE, []))
+        # the 11 redrawn atan2 lines: present, marked, canonical, and eligible for the sample
+        redrawn = [ln for ln in files["atan2"] if "redrawn" in ln]
+        self.assertEqual({ln["i"] for ln in redrawn}, XS.ATAN2_REDRAWN)
+        for ln in redrawn:
+            self.assertTrue(XS.receivable(ln))
+            self.assertEqual(ln["args"][0], ("-" + ln["args"][1]).replace("--", ""))  # x = -y still
+        self.assertTrue(all(XS.receivable(ln) for lines in files.values() for ln in lines))
+        # the exp hard cases: 116 marked lines, each correctly_rounded what mpdecimal gives and not the result
+        for name, n in HARD_CASES.items():
+            marked = [ln for ln in files[name] if XS.hard(ln)]
+            self.assertEqual(len(marked), n)
+            for ln in marked:
+                with self.subTest(file=name, i=ln["i"]):
+                    self.assertEqual(ln["hard"]["correctly_rounded"], XS.mpdecimal("exp", ln["args"]))
+                    self.assertNotEqual(ln["hard"]["correctly_rounded"], ln["result"])
+        self.assertEqual(sum(1 for lines in files.values() for ln in lines if XS.hard(ln)), 116)
+        # and no other: every unmarked exp value is the correctly rounded one
+        self.assertEqual([ln["i"] for ln in files["exp"] if not XS.hard(ln) and not ln["result"].startswith("E_")
+                          and XS.mpdecimal("exp", ln["args"]) != ln["result"]], [])
         for name, lines in sorted(files.items()):
             with self.subTest(name):
-                self.assertEqual(XS.text(XS.vector(name, XS.select(name, lines, hard))),
+                self.assertEqual(XS.text(XS.vector(name, XS.select(name, lines))),
                                  (ROOT / "vectors" / "decimal" / f"sample-{name.replace('_', '-').lower()}.json")
                                  .read_text(encoding="utf-8"))
 
@@ -409,8 +432,9 @@ class SpecText(unittest.TestCase):
             with self.subTest(phrase[:40]):
                 self.assertIn(phrase, SPEC)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("The `exp` hard-case set (where EXP-T48 differs from the correctly rounded value) is pending",
-                      readme)
+        self.assertIn("The `exp` hard cases (where EXP-T48's result differs from the correctly rounded value; the "
+                      "algorithm wins, SPEC 15.9.3) are 116", readme)
+        self.assertNotIn("4,803,045", SPEC + readme)
 
 
 class DayCountsAsStated(unittest.TestCase):
