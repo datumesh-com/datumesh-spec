@@ -134,7 +134,9 @@
                       "enum": [
                         "date",
                         "instant",
-                        "string"
+                        "month",
+                        "string",
+                        "year"
                       ]
                     }
                   }
@@ -196,7 +198,10 @@
                     "type": {
                       "enum": [
                         "date",
-                        "number"
+                        "integer",
+                        "month",
+                        "number",
+                        "year"
                       ]
                     }
                   }
@@ -280,7 +285,9 @@
                     "type": {
                       "enum": [
                         "date",
-                        "instant"
+                        "instant",
+                        "month",
+                        "year"
                       ]
                     },
                     "valid": {
@@ -374,6 +381,107 @@
                   "properties": {
                     "default": {
                       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{6}Z$"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "integer"
+                    },
+                    "default": {
+                      "not": {
+                        "const": "asof"
+                      }
+                    }
+                  },
+                  "required": [
+                    "default"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "default": {
+                      "pattern": "^-?(0|[1-9][0-9]*)$"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "extent"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "integer"
+                    },
+                    "extent": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "extent": {
+                      "properties": {
+                        "hi": {
+                          "pattern": "^-?(0|[1-9][0-9]*)$"
+                        },
+                        "lo": {
+                          "pattern": "^-?(0|[1-9][0-9]*)$"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "year"
+                    },
+                    "default": {
+                      "not": {
+                        "const": "asof"
+                      }
+                    }
+                  },
+                  "required": [
+                    "default"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "default": {
+                      "pattern": "^[0-9]{4}$"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "month"
+                    },
+                    "default": {
+                      "not": {
+                        "const": "asof"
+                      }
+                    }
+                  },
+                  "required": [
+                    "default"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "default": {
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
                     }
                   }
                 }
