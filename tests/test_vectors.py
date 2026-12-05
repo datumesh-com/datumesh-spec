@@ -156,7 +156,8 @@ class Coverage(unittest.TestCase):
             self.assertTrue(any(v["valid"] for v in scalars), type_)
             self.assertTrue(any(not v["valid"] for v in scalars), type_)
             receipts = [v for v in VECTORS if v["kind"] == "receipt" and v["valid"]]
-            self.assertTrue(any(json.loads(v["input"])["type"] == type_ for v in receipts), type_)
+            # .get: a withdrawal has no type (spec-0.7.0), and since spec-0.7.3 a type (year) can sort after them
+            self.assertTrue(any(json.loads(v["input"]).get("type") == type_ for v in receipts), type_)
 
     def test_vectors_match_vector_schema(self):
         check = validator("vector")
@@ -189,6 +190,9 @@ class Coverage(unittest.TestCase):
         import gen_vectors_0_7_1  # spec-0.7.1: tools/gen_vectors_0_7_1.py
 
         produced.update({v["id"]: v for v in gen_vectors_0_7_1.VECTORS})
+        import gen_vectors_0_7_3  # spec-0.7.3, the units round: tools/gen_vectors_0_7_3.py
+
+        produced.update({v["id"]: v for v in gen_vectors_0_7_3.VECTORS})
         on_disk = {v["id"]: {k: x for k, x in v.items() if k != "_file"} for v in VECTORS}
         # spec-0.7.3: decimal/sample-* are written by tools/gen_vectors_x_sample.py from the full decimal set, a release
         # asset outside the repository; tests/test_spec_0_7_2_x.py rebuilds them when the asset is at hand.

@@ -87,6 +87,10 @@ def random_scalar(rng, type_=None):
         "instant": lambda: random_instant(rng),
         "number": lambda: random_number(rng),
         "string": lambda: random_text(rng),
+        # spec-0.7.3 (3.8, 3.9)
+        "integer": lambda: str(rng.choice([0, rng.randint(-10**6, 10**6), rng.randint(-10**40, 10**40)])),
+        "year": lambda: f"{rng.randint(1, 9999):04d}",
+        "month": lambda: f"{rng.randint(1, 9999):04d}-{rng.randint(1, 12):02d}",
     }[type_]()
     return {"type": type_, "value": value}
 
@@ -189,6 +193,13 @@ class Fuzz(unittest.TestCase):
                         lambda t: t[:-1] + "0Z", lambda t: t.replace("T", " ")],
             "blob": [lambda t: t.upper(), lambda t: t.replace(":", ":0", 1), lambda t: t + ";q=1",
                      lambda t: t.replace(":", " :", 1)],
+            # spec-0.7.3
+            "integer": [lambda t: t + ".0", lambda t: "0" + t.lstrip("-"), lambda t: "+" + t.lstrip("-"),
+                        lambda t: t + "e0", lambda t: " " + t],
+            "year": [lambda t: t.lstrip("0") if t.startswith("0") else "0" + t, lambda t: t + ".0",
+                     lambda t: "+" + t, lambda t: t + "-01"],
+            "month": [lambda t: t.replace("-", "/"), lambda t: t + "-01", lambda t: t[:5] + t[6:] if t[5] == "0"
+                      else t.replace("-", ""), lambda t: t[2:]],
         }
         for _ in range(N // 10):
             type_ = rng.choice(list(variants))
