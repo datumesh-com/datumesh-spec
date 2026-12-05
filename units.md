@@ -245,7 +245,7 @@ The tonne takes only `k`, `M` and `G`; the time units take no prefix, as in UCUM
 
 **A calendar year is not a number in `a`.** A value that names a year of the calendar (the year a statistic is for) is a value of the type `year` (SPEC.md 3), and a month of the calendar is a `month`; neither has a unit. A number in `a` or `mo` is a length of time. **An annual series** (one value per country per year) is an amount over the period its key names, so its unit is the amount's (`Mt`), and "per year" belongs in the function's label: no rate is needed. A rate of physical units (`kg/s`, `t/a`) cannot be written in this revision (section 1); it is planned for `spec-0.8`.
 
-Units of time in formulas (SPEC.md 15.10): `s`, `min`, `h`, `d` and `wk` are exact durations, and a date or instant moves by them; `mo` and `a` never move a date or an instant and never convert, because a Julian month or year is not a step of the calendar (`add_months` is).
+Units of time in formulas (SPEC.md 15.10): `s`, `min`, `h`, `d` and `wk` are exact durations, and a date or instant moves by them; `mo` and `a` never move a date or an instant and never convert, because a Julian month or year is not a step of the calendar (`add_months` is). On a `year` or `month` label they are the step: `y - 1 a` is the year before `y`, and `m + 1 mo` the month after `m` (SPEC.md 15.8); a bare number there is refused as ambiguous.
 
 ### 2.7 Not listed
 

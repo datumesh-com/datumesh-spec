@@ -1579,6 +1579,13 @@ DURATIONS = {"s": Fraction(1), "min": Fraction(60), "h": Fraction(3600), "d": Fr
              "wk": Fraction(604800)}  # wk: spec-0.7.3 (15.10, D140)
 CALENDAR_UNITS = ("mo", "a")  # spec-0.7.3 (D140): lengths of time that never step a date or instant
 STEP_HINT = 'use add_months(date, n) for a calendar step (the step function step(date, "1M") is planned for spec-0.8)'
+PERIOD_UNITS = (("year", "a"), ("month", "mo"))  # spec-0.7.3 (15.8): the unit that steps each period
+PERIOD_AMBIGUOUS = {  # spec-0.7.3 (15.8, D138, D139): a bare number next to a year or month in + or -
+    "year": "a bare number next to a year is ambiguous (a step, or a year?): write y - 1 a for a step of years "
+            "(or y + n with n an integer), or y - to_year(2000) for the years between two years",
+    "month": "a bare number next to a month is ambiguous: write m - 1 mo for a step of months (or m + n with n an "
+             "integer); a fixed month is month_of(2024-03-01), since 2024-11 in a body is 2024 - 11",
+}
 INTEGER_LIMIT = 10 ** 34  # spec-0.7.3 (15.8): an integer result is exact and below 10^34 in magnitude
 CONVERT = {
     "ratio": {"1": Fraction(1), "percent": Fraction(1, 100), "permille": Fraction(1, 1000), "bp": Fraction(1, 10000)},
@@ -1662,6 +1669,11 @@ def whole_literal(t):
 
 def year_literal(t):
     return whole_literal(t) and 1000 <= int(t.lit["value"]) <= 9999
+
+
+def period_count(t, unit):
+    """spec-0.7.3 (15.8): a step of a year or month: an integer, or a number in a (years) or mo (months)."""
+    return t.kind == "number" and (t.integer or t.unit == U(unit))
 
 
 def int_like(t):
@@ -1951,17 +1963,23 @@ class Checker:
         return self.arith(op, a, b, args[1])
 
     def period_step(self, op, a, b):
-        """spec-0.7.3 (15.8): year or month arithmetic, or None when neither operand is a year or month."""
-        for kind in ("year", "month"):
+        """spec-0.7.3 (15.8): year or month arithmetic, or None when neither operand is a year or month. The step
+        is an integer or a number in the period's unit (a for a year, mo for a month); a bare number next to a year
+        or month in + or - is E_FORMULA_AMBIGUOUS (D138, D139)."""
+        for kind, unit in PERIOD_UNITS:
             if a.kind == kind and b.kind == kind and op == "-":
                 return INT()
-            if a.kind == kind and b.kind == "number" and op in ("+", "-") and int_like(b):
+            if kind in (a.kind, b.kind) and op in ("+", "-"):
+                other = b if a.kind == kind else a
+                if other.kind == "number" and other.unit == BARE:
+                    fail("E_FORMULA_AMBIGUOUS", PERIOD_AMBIGUOUS[kind])
+            if a.kind == kind and b.kind == "number" and op in ("+", "-") and period_count(b, unit):
                 return Ty(kind)
-            if b.kind == kind and a.kind == "number" and op == "+" and int_like(a):
+            if b.kind == kind and a.kind == "number" and op == "+" and period_count(a, unit):
                 return Ty(kind)
             if kind in (a.kind, b.kind):
-                fail("E_FORMULA_TYPE", f"{a!r} {op} {b!r}: a {kind} takes only {kind} plus or minus an integer, "
-                     f"and {kind} minus {kind}")
+                fail("E_FORMULA_TYPE", f"{a!r} {op} {b!r}: a {kind} takes only {kind} plus or minus an integer or a "
+                     f"number in {unit}, and {kind} minus {kind}")
         return None
 
     def arith(self, op, a, b, exponent_node=None):
@@ -2169,6 +2187,8 @@ class Checker:
         return Ty("slice", elem=s.elem, keys=rest) if rest else s.elem
 
     def metric(self, key, fn):
+        if key.kind in ("year", "month") and fn in ("last_before", "first_after"):
+            return  # spec-0.7.3 (15.13): ordered, so these two work along them; no metric, so no bound
         if key.kind not in ("number", "date", "instant"):
             fail("E_FORMULA_METRIC", f"{fn}() needs a metric: {key.kind} keys match exactly (use at)")
         if key.kind == "number" and key.unit in (None, VARIES):
@@ -2176,6 +2196,8 @@ class Checker:
 
     def bound(self, node, key, scope, fn):
         t = self.scalar(node, scope, "a bound")
+        if key.kind in ("year", "month"):  # spec-0.7.3 (15.13)
+            fail("E_FORMULA_METRIC", f"{fn}() takes no bound along {key.kind}s: they are ordered but have no metric")
         if t.kind != "number":
             fail("E_FORMULA_METRIC", f"the bound of {fn}() is a number")
         if key.kind == "instant":
@@ -2920,6 +2942,8 @@ def _dim_value(kind, v):
         return Fraction(_micros(v))
     if kind == "date":
         return Fraction(_date(v).toordinal())
+    if kind in ("year", "month"):  # spec-0.7.3 (15.13): ordered positions for last_before and first_after
+        return Fraction(_period_ordinal(v))
     return v.fraction()
 
 
@@ -4278,7 +4302,10 @@ def arith(op, a, b, ta, tb):
                 if ka == kb == kind:
                     return ("number", Dec.of_int(ordinal(a[1]) - ordinal(b[1])))
                 point, n, sign = (a, b, (1 if op == "+" else -1)) if ka == kind else (b, a, 1)
-                return (kind, back(ordinal(point[1]) + sign * n[1].to_int()))
+                steps = n[1].fraction()  # an integer, or a number in a (years) or mo (months)
+                if steps.denominator != 1:
+                    raise ArithmeticFault("E_FORMULA_DOMAIN", f"a {kind} moves by a whole number of {kind}s")
+                return (kind, back(ordinal(point[1]) + sign * int(steps)))
         if op in ("+", "-"):
             if ka == "number" and kb == "number":
                 return ("number", (fdecimal.add if op == "+" else fdecimal.sub)(a[1], b[1]))

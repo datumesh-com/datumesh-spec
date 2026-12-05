@@ -18,16 +18,21 @@ Written by the test writer before the reference tools learn the round. What each
 
 Choices the contract leaves open, as the vectors take them:
 
-* In + and - a bare literal next to a year is the integer step (y - 2000 is the year 0024); everywhere else (a
-  comparison, min, max, if, otherwise, an argument, the return, an at() key) it is a year, from 1000 to 9999.
-* A month has no literal in a body (2024-03 is today 2024 - 3); month_of(2024-03-01) writes one.
-* Years and months have no metric in this revision: last_before, first_after, nearest, within, interpolate and
-  bounds are E_FORMULA_METRIC along them, as along strings; at, latest without a bound, first, last, scans work.
+* A bare number next to a year or a month in + or - is E_FORMULA_AMBIGUOUS (the user's answer 2 of 5 Dec, as D39
+  refuses -a^b): a year steps by an integer or a number in a (y - 1 a; y - 2000 a is the year 0024), a month by an
+  integer or a number in mo (m + 1 mo), and the years between are y - to_year(2000). A step in a or mo must be
+  whole (E_FORMULA_DOMAIN at evaluation). Everywhere else (a comparison, min, max, if, otherwise, an argument, the
+  return, an at() or last_before() key) a bare literal next to a year is a year, from 1000 to 9999.
+* A month has no literal in a body (2024-11 is 2024 - 11); month_of(2024-03-01) writes one.
+* Years and months are ordered but have no metric in this revision: at, latest without a bound, first, last,
+  scans, and (the user's answer 3 of 5 Dec) last_before and first_after work along them; nearest, within,
+  interpolate and any bound are E_FORMULA_METRIC, as along strings.
 * integer: + - * of two integers (or an integer and a whole bare literal), unary -, abs, mod, sum, min, max, first,
   last and lookups give integers; floor, ceiling, /, ^ and the rest give a number in 1. An integer result is exact
   and below 10^34 in magnitude (E_FORMULA_RANGE).
 * A date or instant plus a number in mo or a is E_FORMULA_UNIT_MISMATCH (the code a date plus hours already has);
-  a year or month plus any number that is not an integer (mo included) is E_FORMULA_TYPE.
+  a year plus a number that is neither an integer nor in a (mo included), and a month plus one that is neither an
+  integer nor in mo (a included), is E_FORMULA_TYPE.
 * In integer, year and month positions of a call, a number token or digit run is read as the type's lexical form
   and fails with its code (2024 in a month position is E_CANON_MONTH); any other value is E_CANON_TYPE.
 * convert takes wk in the time group now (exact, 7 d); mass, energy, power and volume groups wait for spec-0.8.
@@ -68,8 +73,11 @@ ON_DISK = {v["id"]: {k: x for k, x in v.items() if k != "_file"} for v in canon.
 
 
 VALUES = {
-    "formula-eval/year-plus-one": ("year", "2025"),
-    "formula-eval/year-minus-literal": ("year", "0024"),
+    "formula-eval/year-plus-one": ("year", "2025"),  # 2024 + 1 a
+    "formula-eval/year-minus-annum": ("year", "0024"),  # 2024 - 2000 a
+    "formula-eval/year-plus-integer": ("year", "2000"),  # 2024 + -24
+    "formula-eval/year-plus-annum-value": ("year", "2027"),  # 2024 + 3 a
+    "invalid/formula-eval-year-half-annum": "E_FORMULA_DOMAIN",  # 2024 + 0.5 a
     "formula-eval/year-difference": ("integer", "24"),
     "formula-eval/year-max": ("year", "2000"),
     "invalid/formula-eval-year-range-low": "E_FORMULA_RANGE",
@@ -78,6 +86,7 @@ VALUES = {
     "invalid/formula-eval-to-year-zero": "E_FORMULA_RANGE",
     "formula-eval/month-carry": ("month", "2025-01"),
     "formula-eval/month-back": ("month", "2022-12"),
+    "formula-eval/month-minus-integer": ("month", "2023-12"),  # 2024-03 - 3
     "formula-eval/month-difference": ("integer", "4"),
     "formula-eval/month-end-leap": ("date", "2024-02-29"),
     "invalid/formula-eval-month-range-high": "E_FORMULA_RANGE",
@@ -101,6 +110,12 @@ VALUES = {
     "formula-eval/read-year-range": ("number", "2690.75"),  # 900.5 + 910 + 880.25
     "formula-eval/latest-year": ("number", "600"),  # the member of 2026
     "formula-eval/at-year": ("number", "910"),
+    "formula-eval/last-before-year": ("number", "880.25"),  # members 2000 2001 2002 2026: at or before 2025 is 2002
+    "formula-eval/last-before-year-exact": ("number", "910"),  # 2001 itself
+    "formula-eval/first-after-year": ("number", "600"),  # at or after 2003 is 2026
+    "invalid/formula-eval-last-before-year-none": "E_FORMULA_ABSENT",  # nothing at or before 1999
+    "formula-eval/first-after-month": ("number", "2.9"),  # at or after 2023-12 is 2024-01
+    "formula-eval/last-before-month": ("number", "2.2"),  # at or before 2024-06 is 2024-03
     "formula-eval/default-asof-year": ("number", "600"),  # year_of(date_of(2026-03-16...)) = 2026
     "formula-eval/read-integer": ("number", "668000"),  # 83500000 * 0.008
     "formula-eval/read-month-range": ("number", "2.9"),  # max of 2.9 (2024-01) and 2.5 (2024-02)
@@ -109,7 +124,9 @@ VALUES = {
 }
 
 FORMULA_RETURNS = {
-    "year-plus-one": {"type": "year"}, "year-minus-year": {"type": "integer"}, "year-minus-literal": {"type": "year"},
+    "year-plus-one": {"type": "year"}, "year-minus-year": {"type": "integer"}, "year-minus-annum": {"type": "year"},
+    "annum-plus-year": {"type": "year"}, "year-plus-integer": {"type": "year"}, "month-plus-mo": {"type": "month"},
+    "last-before-year": {"type": "number", "unit": "Mt"}, "first-after-month": {"type": "number", "unit": "percent"},
     "year-minus-to-year": {"type": "integer"}, "year-compare-literal": {"type": "boolean"},
     "year-max-literal": {"type": "year"}, "year-if-literal": {"type": "year"}, "year-of-date": {"type": "year"},
     "year-of-month": {"type": "year"}, "year-start": {"type": "date"}, "month-plus-integer": {"type": "month"},
@@ -128,8 +145,13 @@ FORMULA_RETURNS = {
 
 FORMULA_ERRORS = {
     "year-times": "E_FORMULA_TYPE", "year-neg": "E_FORMULA_TYPE", "year-plus-year": "E_FORMULA_TYPE",
-    "year-plus-fraction": "E_FORMULA_TYPE", "year-plus-number": "E_FORMULA_TYPE", "year-plus-annum": "E_FORMULA_TYPE",
-    "year-compare-small": "E_FORMULA_TYPE", "month-plus-mo": "E_FORMULA_TYPE", "month-compare-literal": "E_FORMULA_TYPE",
+    "year-plus-number": "E_FORMULA_TYPE", "year-compare-small": "E_FORMULA_TYPE",
+    "month-compare-literal": "E_FORMULA_TYPE",
+    "year-plus-bare": "E_FORMULA_AMBIGUOUS", "year-minus-bare-year": "E_FORMULA_AMBIGUOUS",
+    "bare-plus-year": "E_FORMULA_AMBIGUOUS", "year-plus-let-bare": "E_FORMULA_AMBIGUOUS",
+    "year-plus-fraction": "E_FORMULA_AMBIGUOUS", "month-plus-bare": "E_FORMULA_AMBIGUOUS",
+    "month-minus-bare-label": "E_FORMULA_AMBIGUOUS", "read-year-step-bare": "E_FORMULA_AMBIGUOUS",
+    "year-plus-mo": "E_FORMULA_TYPE", "month-plus-annum": "E_FORMULA_TYPE",
     "month-of-year": "E_FORMULA_TYPE", "year-start-date": "E_FORMULA_TYPE",
     "integer-unit-mismatch": "E_FORMULA_UNIT_MISMATCH", "integer-return-number": "E_FORMULA_RETURN_TYPE",
     "integer-floor": "E_FORMULA_RETURN_TYPE", "integer-of-kg": "E_FORMULA_UNIT_MISMATCH",
@@ -138,7 +160,8 @@ FORMULA_ERRORS = {
     "convert-mo": "E_FORMULA_UNIT_MISMATCH", "convert-mass": "E_FORMULA_UNIT_MISMATCH",
     "mt-plus-kt": "E_FORMULA_UNIT_MISMATCH", "suffix-megatesla": "E_FORMULA_UNIT", "suffix-millitonne": "E_FORMULA_UNIT",
     "read-year-small-literal": "E_FORMULA_TYPE", "read-integer-number": "E_FORMULA_TYPE",
-    "last-before-year": "E_FORMULA_METRIC", "nearest-year": "E_FORMULA_METRIC",
+    "last-before-year-bound": "E_FORMULA_METRIC", "nearest-year": "E_FORMULA_METRIC",
+    "interpolate-month": "E_FORMULA_METRIC", "within-year": "E_FORMULA_METRIC",
 }
 
 # The 96 spellings the publishing trial's E_CANON_UNIT messages named ("not a unit listed in units.md"), from
@@ -197,11 +220,11 @@ class VectorFiles(unittest.TestCase):
     def test_counts(self):
         def count(kind, valid):
             return sum(v["kind"] == kind and v["valid"] == valid for v in NEW.values())
-        self.assertEqual(len(NEW), 283)
+        self.assertEqual(len(NEW), 307)
         self.assertEqual({k: (count(k, True), count(k, False)) for k in
                           ("scalar", "function", "unit", "uri", "slice", "call", "receipt", "formula", "formula-eval")},
                          {"scalar": (12, 27), "function": (60, 38), "unit": (6, 1), "uri": (4, 6), "slice": (3, 2),
-                          "call": (6, 11), "receipt": (4, 3), "formula": (34, 28), "formula-eval": (30, 8)})
+                          "call": (6, 11), "receipt": (4, 3), "formula": (39, 37), "formula-eval": (38, 10)})
 
 
 
@@ -270,6 +293,31 @@ class Values(unittest.TestCase):
                 self.assertEqual(cm.exception.code, "E_FORMULA_UNIT_MISMATCH")
                 self.assertIn("add_months", str(cm.exception))
                 self.assertIn('step(date, "1M")', str(cm.exception))
+
+
+    def test_bare_number_next_to_a_period_is_ambiguous(self):
+        """The user's answer 2 of 5 Dec (D138, D139): the message says what to write instead."""
+        import formula
+        cases = [("y - 2000", "year", ("y - 1 a", "to_year(2000)")), ("1 + y", "year", ("y - 1 a", "to_year(2000)")),
+                 ("m + 1", "month", ("m - 1 mo", "month_of(2024-03-01)"))]
+        for body, kind, hints in cases:
+            with self.subTest(body):
+                name = body.replace("1 + ", "").split()[0]
+                with self.assertRaises(formula.FormulaError) as cm:
+                    formula.compile(body, {"functions": {}, "name": "calc.example.net/f", "signature": {
+                        "args": {name: {"type": kind, "valid": True}}, "order": [name], "returns": kind}})
+                self.assertEqual(cm.exception.code, "E_FORMULA_AMBIGUOUS")
+                self.assertIn(f"next to a {kind} is ambiguous", str(cm.exception))
+                for hint in hints:
+                    self.assertIn(hint, str(cm.exception))
+
+    def test_no_bound_along_a_period(self):
+        import formula
+        with self.assertRaises(formula.FormulaError) as cm:
+            formula.compile("last_before(stats.example.org/co2(country: c, year: *), 2001, 1 a)",
+                            gen.formula_env(gen.sig({"c": gen.A("string")}, gen.MT)))
+        self.assertEqual(cm.exception.code, "E_FORMULA_METRIC")
+        self.assertIn("ordered but have no metric", str(cm.exception))
 
 
 class Units(unittest.TestCase):
@@ -424,7 +472,10 @@ class SpecText(unittest.TestCase):
         self.assertIn('the step function `step(date, "1M")` that `spec-0.8` plans', FLAT)
 
     def test_formulas(self):
-        for phrase in ("**An integer is a number in `1`**", "`y - 2000` is year `0024` when `y` is 2024",
+        for phrase in ("**An integer is a number in `1`**",
+                       "**A bare number next to a year or a month in `+` or `-` is `E_FORMULA_AMBIGUOUS`**",
+                       "`y - 2000 a` is the year `0024` when `y` is 2024", "write `y - to_year(2000)`",
+                       "`m + 1 mo`", "`last_before` and `first_after` work along them",
                        "A month has no literal in a body", "| `integer(x)` |", "| `to_year(n)` |", "| `year_of(x)` |",
                        "| `year_start(y)`, `year_end(y)` |", "| `month_of(date)` |",
                        "| `month_start(m)`, `month_end(m)` |"):
@@ -437,15 +488,23 @@ class SpecText(unittest.TestCase):
         self.assertIn("the record's own segment format", sec)
 
     def test_decisions(self):
-        for n in range(136, 142):
+        for n in range(136, 143):
             self.assertRegex(SPEC, rf"(?m)^\| D{n} \|")
         self.assertRegex(SPEC, r"(?m)^\| D134 \| 9\.10, hosts of plain files, is \*\*provisional\*\*")
         self.assertRegex(SPEC, r"(?m)^\| D135 \| The dialect's arithmetic stated")
+        self.assertRegex(SPEC, r"(?m)^\| D142 \| 8\.3 corrected")
+
+    def test_receipt_hash_correction(self):
+        """CONTRACT-lean-cells.md 7, 8.3 (D142): the rotation sentence replaced, text only."""
+        sec = section("### 8.3 Receipt hash and signature", "### 8.4 Lineage")
+        self.assertIn("The payload includes `computed_by`, so signing with another key changes the hash. Ed25519 is "
+                      "deterministic: signing the same payload with the same key again gives the same bytes.", sec)
+        self.assertNotIn("rotated key", sec)
 
     def test_changes(self):
         entry = section("### spec-0.7.3", "### spec-0.7.2")
         for phrase in ("One release for two rounds", "**Units, integers, years and months** (D136 to D141)",
-                       "510 new literals, 727 in all", "`vectors/` gains files only (written by "
+                       "510 new literals, 727 in all", "8.3 corrected (D142)", "`vectors/` gains files only (written by "
                        "`tools/gen_vectors_0_7_3.py`)"):
             self.assertIn(phrase, entry)
         self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.2`\.")  # the release bumps it
