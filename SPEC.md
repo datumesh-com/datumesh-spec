@@ -1,6 +1,6 @@
 # Datumesh protocol, version 1
 
-Status: draft, revision `spec-0.7.1`. Identifier in data: `datumesh/1`. Changes are listed in section 14.
+Status: draft, revision `spec-0.7.2`. Identifier in data: `datumesh/1`. Changes are listed in section 14.
 
 Datumesh is an open protocol for addressable, verifiable data cells: a name, a resolver, a signed answer, and a lineage you can follow. This document defines how a cell is named (the cell URI), how it is written as canonical bytes, what a signed answer (a receipt) contains, what a mesh returns around it (the response envelope), how keys are published, and how a verifier checks a receipt, including receipts whose lineage cites whole slices of cells. Section 15 defines the formula dialect, the default language of computed functions. The units a function may declare are listed in `units.md`, which is part of this specification. Storage formats, wire protocols, resolvers and the engine are out of scope.
 
@@ -1032,6 +1032,8 @@ Since `spec-0.5.0`. A mesh may suspend a namespace whose host's key document can
 
 ### 9.10 Hosts of plain files
 
+**Provisional** (since `spec-0.7.2`, D134): this layout is a draft until receipts are packed into pages; a writer and a reader may use it, but it will change, and no client may treat it as final.
+
 Since `spec-0.7.1` (D129 to D131). A **host of plain files** (a files host) publishes signed cells from a folder that any web server serves at the host: a static host, object storage behind a CDN, or a web server with a directory. It runs no mesh program and holds no database. A static host serves a file at a path. It cannot read a query string, answer as of an instant, compute, or page by a cursor, so it cannot serve `cell`, `slice`, `versions`, `explain` or `describe` as 9.6 specifies them. It serves instead:
 
 - the key document (9.2), exactly as a mesh does;
@@ -1518,8 +1520,13 @@ Every choice this specification makes where its brief left room, with the main a
 | D131 | The version as of `T` on a files host (9.10; `spec-0.7.1`): of the entries whose `tx` and `asof` are both at or before `T`, the last in the versions file's order (`tx`, then receipt hash); none before the first `tx`; a withdrawal answers `not_covered` with its receipt; with no `T`, the latest in the files | The last entry with `tx` at or before `T` whatever its `asof`; an order by `asof` | It is the version a mesh's `ok` asserts and the one a client's step 5 accepts: a receipt whose `asof` is after `T` states nothing about `T` yet. The order is 9.8's, so a mesh and a files host publishing the same receipts give the same answer (`asof-pick/*`) |
 | D132 | `E_KEY_NOT_HELD` (S8; 5.6, 10.2; `spec-0.7.1`): the reference mesh's code at its convenience routes (CSV and Arrow slices, `/x/interval`), 404 `not_covered` with exactly `arg`, `value` and `held` (at most 64 distinct strings in key order, the values found); carried by no protocol envelope; the JSON protocol `/slice` keeps answering an empty slice | Answer the protocol `/slice` with it as well; leave the empty CSV; an unregistered mesh code | An empty slice is a correct protocol answer that every client handles, while a CSV holding only its header looked like data and was not. Registering the code lets clients and libraries know it, while every protocol answer stays as it is. The cap keeps the answer, and the mesh's work to give it, small |
 | D133 | **Step 7.5 exact (S5) is not in `spec-0.7.1`; it moves to `spec-0.8`.** The draft: a slice manifest (15.13) gains `withdrawn`, the receipt hashes of the withdrawals that left a member out of the read (8.2), ascending and unique, each obtained and verified through step 6, each a withdrawal of a cell that matches the slice with an `asof` at or before the receipt's; and step 7.5 then requires `tx` to equal the latest `tx` of the input receipts and those withdrawals, with `E_TIME_ORDER` otherwise, restoring the equality D125 relaxed | The draft as an additive member of the manifest; a separate, uncommitted list of withdrawals served beside the manifest | Neither is additive. A manifest's structure is exact (10.1 step 7.5: `{"members", "slice"}`, `E_SCHEMA` for any other member), so every verifier of `spec-0.7.0` and earlier would refuse a manifest naming withdrawals and report a correct receipt as failing at level `recomputed`: a wrong result, not a safe failure. And a receipt's slice entry pins only the slice id and the members hash (`slice:<slice id>:<members hash>`), so withdrawals in the manifest would not be committed to by the receipt unless the entry or the members hash changed, which changes hashes. An uncommitted list beside the manifest is the mesh's statement: a mesh could leave a withdrawal out and so only make verification fail, so checking exactness against it adds no assurance. Until `spec-0.8`, D125's lower bound stands |
+| D134 | 9.10, hosts of plain files, is **provisional** (`spec-0.7.2`; the owner's ruling of 5 Dec 2026): its layout is a draft until receipts are packed into pages; a writer and a reader may use it, but it will change, and no client may treat it as final | 9.10 final as released in `spec-0.7.1` | The layout keeps two files per cell, so production's cells would be about 790,000 files and 3.2 GB; a layout that packs receipts into pages replaces it, and a client that treated this one as final would break. |
 
 ## 14. Changes
+
+### spec-0.7.2
+
+Released 2026-12-05: 9.10 marked provisional (D134); nothing else changes. Every `spec-0.7.1` vector, schema and tool file is byte-identical, and `proto` is still `datumesh/1`.
 
 ### spec-0.7.1
 
