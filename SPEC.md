@@ -1,6 +1,6 @@
 # Datumesh protocol, version 1
 
-Status: draft, revision `spec-0.7.1` (unreleased). Identifier in data: `datumesh/1`. Changes are listed in section 14.
+Status: draft, revision `spec-0.7.1`. Identifier in data: `datumesh/1`. Changes are listed in section 14.
 
 Datumesh is an open protocol for addressable, verifiable data cells: a name, a resolver, a signed answer, and a lineage you can follow. This document defines how a cell is named (the cell URI), how it is written as canonical bytes, what a signed answer (a receipt) contains, what a mesh returns around it (the response envelope), how keys are published, and how a verifier checks a receipt, including receipts whose lineage cites whole slices of cells. Section 15 defines the formula dialect, the default language of computed functions. The units a function may declare are listed in `units.md`, which is part of this specification. Storage formats, wire protocols, resolvers and the engine are out of scope.
 
@@ -1523,7 +1523,7 @@ Every choice this specification makes where its brief left room, with the main a
 
 ### spec-0.7.1
 
-Unreleased. The spec round of `CONTRACT-spec-0.7.1.md` (S1, S2, S4, S7 and S8; S3 is client behaviour and S6 the vectors below; S5 moves to `spec-0.8`, D133), with all of F2 of `CONTRACT-files-publishing.md` as S7. **Additive**: every existing name, receipt, descriptor and vector verifies unchanged and keeps its hash; every `spec-0.7.0` vector file is byte-identical, and `vectors/` gains files only (161). `proto` is still `datumesh/1`. A client of `spec-0.7.0` stays valid: what this revision adds, it refuses, and so fails safe.
+Released 2026-12-05. The spec round of `CONTRACT-spec-0.7.1.md` (S1, S2, S4, S7 and S8; S3 is client behaviour and S6 the vectors below; S5 moves to `spec-0.8`, D133), with all of F2 of `CONTRACT-files-publishing.md` as S7. **Additive**: every existing name, receipt, descriptor and vector verifies unchanged and keeps its hash; every `spec-0.7.0` vector file is byte-identical, and `vectors/` gains files only (161). `proto` is still `datumesh/1`. A client of `spec-0.7.0` stays valid: what this revision adds, it refuses, and so fails safe.
 
 The release-notes line, for clients: "A mesh that answers `E_LISTED_ELSEWHERE` is refused by clients on libraries before their `spec-0.7.1` releases with `E_ENVELOPE`, and find and describe answers with listed results or members a client does not know with `E_DESCRIBE`; a host of plain files, which serves no mesh document, is refused with `E_MESH_DOC`. Every existing receipt verifies unchanged, and so does every receipt a host of plain files serves."
 
