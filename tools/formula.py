@@ -174,6 +174,14 @@ BUILTINS.update({
     "day": (("date",), (), False),
     "weekday": (("date",), (), False),
     "end_of_month": (("date",), (), False),
+    "integer": (("x",), (), False),  # spec-0.7.3 (15.7, 15.8)
+    "to_year": (("n",), (), False),
+    "year_of": (("x",), (), False),
+    "year_start": (("y",), (), False),
+    "year_end": (("y",), (), False),
+    "month_of": (("date",), (), False),
+    "month_start": (("m",), (), False),
+    "month_end": (("m",), (), False),
     "add_days": (("date", "n"), ("calendar", "weekend"), False),
     "add_months": (("date", "n"), ("calendar", "roll", "weekend"), False),
     "business_days": (("from", "to"), ("calendar", "weekend"), False),
@@ -1098,6 +1106,10 @@ def _literal_node(decl):
         return {"node": "bool", "value": v == "true"}
     if t in ("date", "instant"):
         return {"node": t, "value": v}
+    if t == "year" and int(v) < 1000:  # spec-0.7.3 (7): the node a body writes for it
+        return {"node": "call", "fn": "to_year", "args": [{"node": "num", "value": str(int(v))}], "named": {}}
+    if t == "month":
+        return {"node": "call", "fn": "month_of", "args": [{"node": "date", "value": v + "-01"}], "named": {}}
     neg = v.startswith("-")
     node = {"node": "num", "value": v[1:] if neg else v}
     if isinstance(decl.get("unit"), str) and decl["unit"] != "1":
@@ -1115,6 +1127,8 @@ def _fill_defaults(fq, callee, bound, skip=()):
             asof = {"node": "call", "fn": "asof", "args": [], "named": {}}
             bound[name] = asof if decl["type"] == "instant" else {"node": "call", "fn": "date_of", "args": [asof],
                                                                   "named": {}}
+            if decl["type"] in ("year", "month"):  # spec-0.7.3 (7): year_of or month_of of the asof's date
+                bound[name] = {"node": "call", "fn": decl["type"] + "_of", "args": [bound[name]], "named": {}}
             continue
         if "default" in decl:
             bound[name] = _literal_node(decl)
@@ -1561,7 +1575,11 @@ ONE = ()
 SCALED = (("percent", 1),), (("permille", 1),), (("bp", 1),)
 DEGC = (("degC", 1),)
 KELVIN = (("K", 1),)
-DURATIONS = {"s": Fraction(1), "min": Fraction(60), "h": Fraction(3600), "d": Fraction(86400)}
+DURATIONS = {"s": Fraction(1), "min": Fraction(60), "h": Fraction(3600), "d": Fraction(86400),
+             "wk": Fraction(604800)}  # wk: spec-0.7.3 (15.10, D140)
+CALENDAR_UNITS = ("mo", "a")  # spec-0.7.3 (D140): lengths of time that never step a date or instant
+STEP_HINT = 'use add_months(date, n) for a calendar step (the step function step(date, "1M") is planned for spec-0.8)'
+INTEGER_LIMIT = 10 ** 34  # spec-0.7.3 (15.8): an integer result is exact and below 10^34 in magnitude
 CONVERT = {
     "ratio": {"1": Fraction(1), "percent": Fraction(1, 100), "permille": Fraction(1, 1000), "bp": Fraction(1, 10000)},
     "length": {"mm": Fraction(1, 1000), "cm": Fraction(1, 100), "m": Fraction(1), "km": Fraction(1000)},
@@ -1594,10 +1612,12 @@ def unit_text(u):
 
 
 class Ty:
-    __slots__ = ("kind", "unit", "elem", "keys", "source", "zero")
+    __slots__ = ("kind", "unit", "elem", "keys", "source", "zero", "integer", "lit")
 
-    def __init__(self, kind, unit=None, elem=None, keys=None, source=None, zero=False):
+    def __init__(self, kind, unit=None, elem=None, keys=None, source=None, zero=False, integer=False, lit=None):
         self.kind, self.unit, self.elem, self.keys, self.source, self.zero = kind, unit, elem, keys, source, zero
+        self.integer = integer  # spec-0.7.3: a number in 1 of the type integer (15.8)
+        self.lit = lit  # the num node of a bare literal, while it is that literal (not through a let)
 
     def is_slice(self):
         return self.kind == "slice"
@@ -1606,19 +1626,47 @@ class Ty:
         if self.kind == "slice":
             return f"slice<{self.elem}, {list(self.keys)}>"
         if self.kind == "number":
-            return f"number[{unit_text(self.unit)}]"
+            return "integer" if self.integer else f"number[{unit_text(self.unit)}]"
         return self.kind
 
 
 class Key:
-    __slots__ = ("kind", "unit", "valid")
+    __slots__ = ("kind", "unit", "valid", "integer")
 
-    def __init__(self, kind, unit, valid):
-        self.kind, self.unit, self.valid = kind, unit, valid
+    def __init__(self, kind, unit, valid, integer=False):
+        self.kind, self.unit, self.valid, self.integer = kind, unit, valid, integer
 
 
 def NUM(unit):
     return Ty("number", unit)
+
+
+def INT():
+    """spec-0.7.3 (15.8): an integer is a number in 1."""
+    return Ty("number", ONE, integer=True)
+
+
+def decl_ty(kind, unit_of):
+    """The type of a declared value: number (with its unit), integer (a number in 1), or the scalar kind."""
+    if kind == "integer":
+        return INT()
+    if kind == "number":
+        return NUM(unit_of())
+    return Ty(kind)
+
+
+def whole_literal(t):
+    """A bare literal that is a whole number (spec-0.7.3: it is an integer, or a year, where one is expected)."""
+    return t.kind == "number" and t.unit == BARE and t.lit is not None and "." not in t.lit["value"]
+
+
+def year_literal(t):
+    return whole_literal(t) and 1000 <= int(t.lit["value"]) <= 9999
+
+
+def int_like(t):
+    """An integer, or a bare whole literal."""
+    return t.kind == "number" and (t.integer or whole_literal(t))
 
 
 def decl_unit(unit, bind):
@@ -1650,6 +1698,8 @@ class Compiled:
         self.ann = annotations
 
     def returns(self):
+        if self.ty.kind == "number" and self.ty.integer:  # spec-0.7.3
+            return {"type": "integer"}
         if self.ty.kind == "number":
             return {"type": "number", "unit": unit_text(self.ty.unit)}
         return {"type": self.ty.kind}
@@ -1672,10 +1722,7 @@ class Checker:
             decl = args[name]
             if name in KEYWORDS or name in RESERVED:
                 fail("E_FORMULA_RESERVED", f"an argument of a formula cannot be named {name}")
-            if decl["type"] == "number":
-                ty = NUM(decl_unit(decl["unit"], lambda a: "arg:" + a))
-            else:
-                ty = Ty(decl["type"])
+            ty = decl_ty(decl["type"], lambda: decl_unit(decl["unit"], lambda a: "arg:" + a))
             scope[name] = (ty, "arg:" + name if decl["type"] == "string" else None)
         return scope
 
@@ -1687,6 +1734,15 @@ class Checker:
             returns = rtype  # spec-0.5.0: an object key is a string
         if ty.is_slice():
             fail("E_FORMULA_SLICE_VALUE", "a function returns a scalar, not a slice")
+        if rtype == "integer":  # spec-0.7.3 (15.8): an integer, or a whole bare literal
+            if not int_like(ty):
+                fail("E_FORMULA_RETURN_TYPE", f"the body is {ty!r}; the function returns integer (use integer(x))")
+            if not ty.integer:
+                self.ann[id(ty.lit)] = INT()
+            return INT()
+        if rtype == "year" and ty.kind == "number":
+            self.as_year(ty, "the function's year")
+            return Ty("year")
         if ty.kind != rtype:
             fail("E_FORMULA_RETURN_TYPE", f"the body is {ty.kind}; the function returns {rtype}")
         if rtype == "number":
@@ -1714,7 +1770,7 @@ class Checker:
         if k == "num":
             if "unit" in node:
                 return NUM(ONE if node["unit"] == "1" else U(node["unit"]))
-            return Ty("number", BARE, zero=node["value"] == "0")
+            return Ty("number", BARE, zero=node["value"] == "0", lit=node)
         if k in ("str", "date", "instant"):
             return Ty({"str": "string"}.get(k, k))
         if k == "bool":
@@ -1728,6 +1784,8 @@ class Checker:
             if name in scope:
                 fail("E_FORMULA_SHADOW", f"{name} is already a name here")
             vty = self.check(node["value"], scope)
+            if vty.lit is not None:  # a let name is not a literal (spec-0.7.3)
+                vty = Ty(vty.kind, vty.unit, zero=vty.zero)
             inner = dict(scope)
             inner[name] = (vty, self.unit_atom(node["value"], scope))
             return self.check(node["body"], inner)
@@ -1766,12 +1824,13 @@ class Checker:
         bind = self.bind_unit(node["args"], scope)
         for name in canon.keys_in_order(node["args"]):
             decl = sig["args"][name]
+            self.ann[("argkind", id(node), name)] = decl["type"]  # spec-0.7.3
             t = self.scalar(node["args"][name], scope, "an argument")
             self.expect_arg(t, decl["type"], decl_unit(decl["unit"], bind) if decl["type"] == "number" else None,
                             f"{node['method']}({name})")
         returns = sig["returns"]
         if isinstance(returns, str) or "classes" in returns:
-            return Ty(returns if isinstance(returns, str) else returns["type"])
+            return decl_ty(returns if isinstance(returns, str) else returns["type"], lambda: None)
         u = decl_unit(returns["unit"], bind)
         if u is None:
             fail("E_FORMULA_UNIT_UNKNOWN", f"the unit of {node['method']}'s value cannot be determined statically")
@@ -1806,11 +1865,26 @@ class Checker:
             fail(code, f"{what}: {unit_text(a.unit)} and {unit_text(b.unit)}")
         return a.unit
 
+    def as_year(self, t, what):
+        """spec-0.7.3 (15.8): a year, or a bare literal from 1000 to 9999 where a year is expected (annotated a year)."""
+        if t.kind == "year":
+            return
+        if not year_literal(t):
+            fail("E_FORMULA_TYPE", f"{what} is a year: a bare literal from 1000 to 9999, or to_year(n)")
+        self.ann[id(t.lit)] = Ty("year")
+
     def merge(self, a, b, what):
+        if a.kind == "year" and b.kind == "number":  # spec-0.7.3: a bare literal as a year
+            self.as_year(b, what)
+            return Ty("year")
+        if b.kind == "year" and a.kind == "number":
+            self.as_year(a, what)
+            return Ty("year")
         if a.kind != b.kind:
             fail("E_FORMULA_TYPE", f"{what}: {a.kind} and {b.kind}")
         if a.kind == "number":
-            return Ty("number", self.same_unit(a, b, what), zero=a.zero and b.zero)
+            unit = self.same_unit(a, b, what)
+            return Ty("number", unit, zero=a.zero and b.zero, integer=int_like(a) and int_like(b) and (a.integer or b.integer))
         return Ty(a.kind)
 
     def add_units(self, op, a, b):
@@ -1847,12 +1921,17 @@ class Checker:
             if t.is_slice():
                 if t.elem.kind != "number":
                     fail("E_FORMULA_TYPE", "- takes numbers")
-                return Ty("slice", elem=Ty("number", t.elem.unit), keys=t.keys)
+                return Ty("slice", elem=Ty("number", t.elem.unit, integer=t.elem.integer), keys=t.keys)
             if t.kind != "number":
                 fail("E_FORMULA_TYPE", "- takes a number")
-            return Ty("number", t.unit, zero=t.zero)
+            # spec-0.7.3: -2 is a whole bare literal too (an integer where one is expected; never a year)
+            lit = {"node": "num", "value": "-" + t.lit["value"]} if t.lit is not None else None
+            return Ty("number", t.unit, zero=t.zero, integer=t.integer, lit=lit)
         if op in CMP:
             a, b = self.scalar(args[0], scope, "a scalar operand"), self.scalar(args[1], scope, "a scalar operand")
+            if {a.kind, b.kind} == {"year", "number"}:  # spec-0.7.3: a bare literal compared with a year is a year
+                self.as_year(b if b.kind == "number" else a, f"comparison {op}")
+                return Ty("boolean")
             if a.kind != b.kind:
                 fail("E_FORMULA_TYPE", f"comparing {a.kind} with {b.kind}")
             if op not in ("=", "<>") and a.kind in ("boolean", "blob"):
@@ -1871,11 +1950,29 @@ class Checker:
             return self.check_join(op, a, b)
         return self.arith(op, a, b, args[1])
 
+    def period_step(self, op, a, b):
+        """spec-0.7.3 (15.8): year or month arithmetic, or None when neither operand is a year or month."""
+        for kind in ("year", "month"):
+            if a.kind == kind and b.kind == kind and op == "-":
+                return INT()
+            if a.kind == kind and b.kind == "number" and op in ("+", "-") and int_like(b):
+                return Ty(kind)
+            if b.kind == kind and a.kind == "number" and op == "+" and int_like(a):
+                return Ty(kind)
+            if kind in (a.kind, b.kind):
+                fail("E_FORMULA_TYPE", f"{a!r} {op} {b!r}: a {kind} takes only {kind} plus or minus an integer, "
+                     f"and {kind} minus {kind}")
+        return None
+
     def arith(self, op, a, b, exponent_node=None):
+        stepped = self.period_step(op, a, b)
+        if stepped is not None:
+            return stepped
         if op in ("+", "-"):
             kinds = (a.kind, b.kind)
             if kinds == ("number", "number"):
-                return Ty("number", self.add_units(op, a, b), zero=a.zero and b.zero)
+                integer = int_like(a) and int_like(b) and (a.integer or b.integer)
+                return Ty("number", self.add_units(op, a, b), zero=a.zero and b.zero, integer=integer)
             if a.kind in ("date", "instant") and b.kind == a.kind and op == "-":
                 return NUM(U("d") if a.kind == "date" else U("s"))
             if a.kind in ("date", "instant") and b.kind == "number":
@@ -1897,7 +1994,8 @@ class Checker:
                 return Ty("number", BARE)
             ua = ONE if a.unit == BARE else a.unit
             ub = ONE if b.unit == BARE else b.unit
-            return NUM(unit_mul(ua, ub, 1 if op == "*" else -1))
+            integer = op == "*" and int_like(a) and int_like(b) and (a.integer or b.integer)  # spec-0.7.3
+            return Ty("number", unit_mul(ua, ub, 1 if op == "*" else -1), integer=integer)
         # ^
         if a.unit == DEGC:
             fail("E_FORMULA_UNIT_OFFSET", "degC is a temperature")
@@ -1919,11 +2017,14 @@ class Checker:
         return None
 
     def duration(self, kind, n):
+        if n.unit not in (BARE, VARIES, None) and len(n.unit) == 1 and n.unit[0] in ((u, 1) for u in CALENDAR_UNITS):
+            fail("E_FORMULA_UNIT_MISMATCH", f"{unit_text(n.unit)} is a length of time, not a calendar step: "
+                 f"{'an' if kind == 'instant' else 'a'} {kind} never moves by mo or a; " + STEP_HINT)  # spec-0.7.3 (D140)
         if kind == "date":
-            if n.unit not in (BARE, U("d")):
-                fail("E_FORMULA_UNIT_MISMATCH", f"a date moves by days (d), not {unit_text(n.unit)}")
+            if n.unit not in (BARE, U("d"), U("wk")):
+                fail("E_FORMULA_UNIT_MISMATCH", f"a date moves by days (d) or weeks (wk), not {unit_text(n.unit)}")
         elif n.unit != BARE and not (len(n.unit) == 1 and n.unit[0][0] in DURATIONS and n.unit[0][1] == 1):
-            fail("E_FORMULA_UNIT_MISMATCH", f"an instant moves by a duration (s, min, h, d), not {unit_text(n.unit)}")
+            fail("E_FORMULA_UNIT_MISMATCH", f"an instant moves by a duration (s, min, h, d, wk), not {unit_text(n.unit)}")
 
     def check_join(self, op, a, b):
         if op == "^":
@@ -1968,6 +2069,7 @@ class Checker:
             a = node["args"][name]
             decl = sig["args"][name]
             want_kind = decl["type"]
+            self.ann[("argkind", id(node), name)] = want_kind  # spec-0.7.3: the evaluator types the value by it
             want_unit = decl_unit(decl["unit"], bind) if want_kind == "number" else None
             if a["node"] == "open":
                 if not stored and "extent" not in decl:
@@ -1981,7 +2083,7 @@ class Checker:
                     t = self.scalar(a[end], scope, "a range bound")
                     self.ann[id(a[end])] = t
                     self.expect_arg(t, want_kind, want_unit, f"{fq}({name}: [..])")
-                if not stored and "extent" not in decl and want_kind not in ("date", "number"):
+                if not stored and "extent" not in decl and want_kind not in ("date", "number", "integer", "year", "month"):
                     fail("E_FORMULA_UNBOUNDED", f"a {want_kind} range over {fq} needs a declared extent")
                 if not stored:
                     count = _range_size(a, decl)
@@ -1996,12 +2098,15 @@ class Checker:
                 self.expect_arg(t, want_kind, want_unit, f"{fq}({name})")
                 continue
             key_unit = decl_unit(decl["unit"], bind) if want_kind == "number" else None
-            keys[name] = Key(want_kind, key_unit, decl["valid"])
+            if want_kind == "integer":  # spec-0.7.3: an integer key is a number in 1
+                keys[name] = Key("number", ONE, decl["valid"], integer=True)
+            else:
+                keys[name] = Key(want_kind, key_unit, decl["valid"])
         if not stored and keys and literal_count and enumeration > LIMIT_ENUMERATION:
             fail("E_FORMULA_UNBOUNDED", f"the slice over {fq} has more than {LIMIT_ENUMERATION} cells")
         returns = sig["returns"]
         if isinstance(returns, str):
-            elem = Ty(returns)
+            elem = decl_ty(returns, lambda: None)
         elif "classes" in returns:  # spec-0.5.0: an object key, a string
             elem = Ty("string")
         else:
@@ -2014,6 +2119,13 @@ class Checker:
         return elem
 
     def expect_arg(self, t, kind, unit, what):
+        if kind == "integer":  # spec-0.7.3 (15.8)
+            if not int_like(t):
+                fail("E_FORMULA_TYPE", f"{what} is an integer, not {t!r} (use integer(x))")
+            return
+        if kind == "year" and t.kind == "number":
+            self.as_year(t, what)
+            return
         if t.kind != kind:
             fail("E_FORMULA_TYPE", f"{what} is a {kind}, not a {t.kind}")
         if kind == "number":
@@ -2069,7 +2181,7 @@ class Checker:
         if key.kind == "instant":
             ok = t.unit == BARE or (len(t.unit) == 1 and t.unit[0][0] in DURATIONS and t.unit[0][1] == 1)
         elif key.kind == "date":
-            ok = t.unit in (BARE, U("d"))
+            ok = t.unit in (BARE, U("d"), U("wk"))  # wk: spec-0.7.3
         else:
             ok = t.unit in (BARE, key.unit)
         if not ok:
@@ -2077,6 +2189,9 @@ class Checker:
 
     def key_value(self, node, key, scope, fn):
         t = self.scalar(node, scope, "a key")
+        if key.kind == "year" and t.kind == "number":  # spec-0.7.3: a bare literal as a year key
+            self.as_year(t, f"{fn}(): the key")
+            return
         if t.kind != key.kind:
             fail("E_FORMULA_TYPE", f"{fn}(): the key is a {key.kind}, not a {t.kind}")
         if key.kind == "number":
@@ -2192,7 +2307,7 @@ class Checker:
                 if p not in s.keys:
                     fail("E_FORMULA_LAMBDA_PARAM", f"{p} is not an open argument of the slice")
                 key = s.keys[p]
-                inner[p] = (Ty(key.kind, key.unit if key.kind == "number" else None),
+                inner[p] = (Ty(key.kind, key.unit if key.kind == "number" else None, integer=key.integer),
                             None)
         self.lambda_depth += 1
         try:
@@ -2216,13 +2331,13 @@ class Checker:
         if name in ("first", "last"):
             if elem.kind == "number" and elem.unit in (VARIES, None):
                 fail("E_FORMULA_UNIT_UNKNOWN", "the unit varies by member")
-            return Ty(elem.kind, elem.unit)
+            return Ty(elem.kind, elem.unit, integer=elem.integer)
         if name in ("min", "max"):
             if elem.kind in ("boolean", "blob"):
                 fail("E_FORMULA_TYPE", f"{name}() needs ordered values")
             if elem.kind == "number" and elem.unit in (VARIES, None):
                 fail("E_FORMULA_UNIT_UNKNOWN", "the unit varies by member")
-            return Ty(elem.kind, elem.unit)
+            return Ty(elem.kind, elem.unit, integer=elem.integer)
         if elem.kind != "number":
             fail("E_FORMULA_TYPE", f"{name}() needs numbers")
         if elem.unit in (VARIES, None):
@@ -2231,7 +2346,7 @@ class Checker:
             fail("E_FORMULA_UNIT_OFFSET", "a sum of temperatures has no meaning: use mean")
         if name in ("stdev", "stdev_p") and elem.unit == DEGC:
             return NUM(KELVIN)
-        return Ty("number", elem.unit)
+        return Ty("number", elem.unit, integer=name == "sum" and elem.integer)
 
     def b_scan(self, node, scope, args, named):
         s = self.slice_arg(args[0], scope, "scan()")
@@ -2267,6 +2382,8 @@ class Checker:
         if name == "sum" and merged.unit == DEGC and len(tys) > 1:
             fail("E_FORMULA_UNIT_OFFSET", "a sum of temperatures has no meaning: use mean")
         result = self.agg_result(name, merged) if merged.unit != BARE or merged.kind != "number" else merged
+        if result is merged and merged.lit is not None:
+            result = Ty("number", BARE, zero=merged.zero)
         return result
 
     def b_otherwise(self, node, scope, args, named):
@@ -2306,9 +2423,13 @@ class Checker:
 
     def b_abs(self, node, scope, args, named):
         t = self.num_arg(args[0], scope, "abs()")
+        return Ty("number", t.unit, integer=t.integer)
+
+    def b_floor(self, node, scope, args, named):
+        t = self.num_arg(args[0], scope, f"{node['fn']}()")
         return Ty("number", t.unit)
 
-    b_floor = b_ceiling = b_abs
+    b_ceiling = b_floor
 
     def b_round(self, node, scope, args, named):
         t = self.num_arg(args[0], scope, "the value")
@@ -2323,7 +2444,8 @@ class Checker:
         b = self.num_arg(args[1], scope, "mod()")
         if DEGC in (a.unit, b.unit):
             fail("E_FORMULA_UNIT_OFFSET", "degC is a temperature")
-        return Ty("number", self.same_unit(a, b, "mod()"))
+        integer = int_like(a) and int_like(b) and (a.integer or b.integer)  # spec-0.7.3
+        return Ty("number", self.same_unit(a, b, "mod()"), integer=integer)
 
     def b_sqrt(self, node, scope, args, named):
         t = self.num_arg(args[0], scope, "sqrt()")
@@ -2396,6 +2518,36 @@ class Checker:
         return NUM(ONE)
 
     b_month = b_day = b_weekday = b_year
+
+    def b_integer(self, node, scope, args, named):  # spec-0.7.3 (15.7)
+        self.num_arg(args[0], scope, "integer()", (BARE, ONE))
+        return INT()
+
+    def b_to_year(self, node, scope, args, named):
+        self.num_arg(args[0], scope, "to_year()", (BARE, ONE))
+        return Ty("year")
+
+    def b_year_of(self, node, scope, args, named):
+        t = self.scalar(args[0], scope)
+        if t.kind not in ("date", "month"):
+            fail("E_FORMULA_TYPE", "year_of() takes a date or a month")
+        return Ty("year")
+
+    def b_year_start(self, node, scope, args, named):
+        self.as_year(self.scalar(args[0], scope), f"the argument of {node['fn']}()")
+        return Ty("date")
+
+    b_year_end = b_year_start
+
+    def b_month_of(self, node, scope, args, named):
+        self.kind_arg(args[0], scope, "date", "the argument of month_of()")
+        return Ty("month")
+
+    def b_month_start(self, node, scope, args, named):
+        self.kind_arg(args[0], scope, "month", f"the argument of {node['fn']}()")
+        return Ty("date")
+
+    b_month_end = b_month_start
 
     def b_end_of_month(self, node, scope, args, named):
         self.kind_arg(args[0], scope, "date", "the argument")
@@ -2508,7 +2660,28 @@ def _extent_size(decl):
         return len(ext)
     if decl["type"] == "date":
         return (datetime.date.fromisoformat(ext["hi"]) - datetime.date.fromisoformat(ext["lo"])).days + 1
+    if decl["type"] in ("year", "month"):  # spec-0.7.3
+        return _period_ordinal(ext["hi"]) - _period_ordinal(ext["lo"]) + 1
     return int(Dec.parse(ext["hi"]).to_int() - Dec.parse(ext["lo"]).to_int()) + 1
+
+
+def _period_ordinal(text):
+    """A year or month as a whole number: the year, or 12 * year + month - 1 (spec-0.7.3)."""
+    if len(text) == 4:
+        return int(text)
+    return int(text[:4]) * 12 + int(text[5:]) - 1
+
+
+def _month_of_ordinal(n):
+    if not (12 <= n <= 9999 * 12 + 11):
+        raise ArithmeticFault("E_FORMULA_RANGE", "the month is outside 0001-01 to 9999-12")
+    return f"{n // 12:04d}-{n % 12 + 1:02d}"
+
+
+def _year_of_number(n):
+    if not (1 <= n <= 9999):
+        raise ArithmeticFault("E_FORMULA_RANGE", "the year is outside 0001 to 9999")
+    return f"{n:04d}"
 
 
 def _range_size(a, decl):
@@ -2522,7 +2695,7 @@ def _range_size(a, decl):
     lo_d, hi_d = Dec.parse(lo["value"]), Dec.parse(hi["value"])
     if not (lo_d.is_integer() and hi_d.is_integer()):
         return None
-    return max(0, hi_d.to_int() - lo_d.to_int() + 1)
+    return max(0, hi_d.to_int() - lo_d.to_int() + 1)  # a year range counts the same way (spec-0.7.3)
 
 
 @deep
@@ -2655,22 +2828,48 @@ class Mat:
         self.keys, self.kinds, self.members, self.elem = keys, kinds, members, elem
 
 
+NUMERIC = ("number", "integer")  # spec-0.7.3: an integer value is ("integer", Dec)
+
+
 def sort_key(kind, v):
-    if kind == "number":
+    if kind in NUMERIC:
         return v.fraction()
     return v
 
 
 def typed(value):
     kind, v = value
-    if kind == "number":
-        return {"type": "number", "value": str(v)}
+    if kind in NUMERIC:
+        return {"type": kind, "value": str(v)}
     return {"type": kind, "value": v}
 
 
 def untyped(scalar):
     kind, v = scalar["type"], scalar["value"]
-    return (kind, Dec.parse(v)) if kind == "number" else (kind, v)
+    return (kind, Dec.parse(v)) if kind in NUMERIC else (kind, v)
+
+
+def as_kind(value, kind):
+    """A value as the declared type of where it goes (spec-0.7.3): an integer and a number in 1 are one value; a
+    bare literal where a year is expected is a year."""
+    if kind == value[0] or kind not in ("number", "integer", "year"):
+        return value
+    if kind == "year" and value[0] in NUMERIC:
+        return ("year", _year_of_number(value[1].to_int()))
+    if kind == "integer" and value[0] == "number":
+        return integer_value(value[1])
+    if kind == "number" and value[0] == "integer":
+        return ("number", value[1])
+    return value
+
+
+def integer_value(d):
+    """An integer result (15.8, spec-0.7.3): exact and below 10^34 in magnitude."""
+    if not d.is_integer():
+        raise ArithmeticFault("E_FORMULA_DOMAIN", f"{d} is not a whole number")
+    if abs(d.fraction()) >= INTEGER_LIMIT:
+        raise ArithmeticFault("E_FORMULA_RANGE", "an integer result is below 10^34 in magnitude")
+    return ("integer", d)
 
 
 def _tuple_key(kinds, key):
@@ -2711,7 +2910,7 @@ def _unit_factor(unit, kind):
         atom = "s" if unit == BARE else unit[0][0]
         return DURATIONS[atom] * 1000000
     if kind == "date":
-        return Fraction(1)
+        return Fraction(7) if unit == U("wk") else Fraction(1)  # wk: spec-0.7.3 (D140)
     return Fraction(1)
 
 
@@ -3052,6 +3251,8 @@ class Context:
             asof = known if known is not None else MIN_INSTANT
             asof = max(asof, tx)
         sig = descriptor["signature"]["args"]
+        returns = descriptor["signature"]["returns"]
+        value = as_kind(value, returns if isinstance(returns, str) else returns["type"])  # spec-0.7.3
         unsigned = {
             "asof": asof,
             "cell": cell,
@@ -3065,7 +3266,7 @@ class Context:
             "tx": tx,
             "type": value[0],
             "valid": {k: v for k, v in cell["args"].items() if sig[k]["valid"]},
-            "value": str(value[1]) if value[0] == "number" else value[1],
+            "value": str(value[1]) if value[0] in NUMERIC else value[1],
         }
         return canon.sign_receipt(unsigned, host_seed(ENGINE_HOST))
 
@@ -3091,10 +3292,35 @@ class Context:
         self.times.append((answer.tx, answer.asof))
 
     # -- evaluation
+    def argval(self, node, name, value):
+        """A read argument's typed value, as the callee declares it (spec-0.7.3: integer, number, year)."""
+        kind = self.c.ann.get(("argkind", id(node), name))
+        try:
+            return as_kind(value, kind) if kind else value
+        except ArithmeticFault as e:
+            raise FormulaError(e.code, e.detail) from None
+
     def eval(self, node, scope):
+        v = self._eval(node, scope)
+        if isinstance(v, tuple) and v[0] in NUMERIC:  # spec-0.7.3 (15.8): integers by the checked type
+            t = self.c.ann.get(id(node))
+            if t is not None and not t.is_slice() and t.kind == "number":
+                if t.integer and (v[0] == "number" or node["node"] in ("op", "call")):
+                    try:
+                        return integer_value(v[1])
+                    except ArithmeticFault as e:
+                        raise FormulaError(e.code, e.detail) from None
+                if not t.integer and v[0] == "integer":
+                    return ("number", v[1])
+        return v
+
+    def _eval(self, node, scope):
         self.world.charge(1)
         k = node["node"]
         if k == "num":
+            t = self.c.ann.get(id(node))
+            if t is not None and t.kind == "year":  # spec-0.7.3: a bare literal where a year is expected
+                return ("year", f"{int(node['value']):04d}")
             return ("number", Dec.parse(node["value"]))
         if k == "str":
             return ("string", node["value"])
@@ -3152,7 +3378,7 @@ class Context:
             v = decoded["keys"][k]
             args[k] = {"type": "string", "value": canon.encode_decoded(v)} if "class" in v else v
         for name, a in sorted(node["args"].items()):
-            args[name] = typed(self.eval(a, scope))
+            args[name] = typed(self.argval(node, name, self.eval(a, scope)))
         return self.read_cell(fq, args)
 
     def scalar(self, node, scope):
@@ -3174,8 +3400,8 @@ class Context:
                 v = self.eval(args[0], scope)
                 if isinstance(v, (Ref, Mat)):
                     m = self.mat(v)
-                    return Mat(m.keys, m.kinds, [(key, ("number", fdecimal.neg(x[1]))) for key, x in m.members], m.elem)
-                return ("number", fdecimal.neg(v[1]))
+                    return Mat(m.keys, m.kinds, [(key, (x[0], fdecimal.neg(x[1]))) for key, x in m.members], m.elem)
+                return (v[0], fdecimal.neg(v[1]))
             a = self.eval(args[0], scope)
             b = self.eval(args[1], scope)
             if op in CMP:
@@ -3209,7 +3435,7 @@ class Context:
         ty = self.ty(node)
         fq = node["fn"]
         if not ty.is_slice():
-            args = {name: typed(self.eval(a, scope)) for name, a in sorted(node["args"].items())}
+            args = {name: typed(self.argval(node, name, self.eval(a, scope))) for name, a in sorted(node["args"].items())}
             if "fn_hash" in node:  # spec-0.5.0: a pinned read, the print of super
                 self.world.charge(1)
                 check_keys(self.world.descriptor_by_hash(node["fn_hash"]), args)
@@ -3223,12 +3449,13 @@ class Context:
             if a["node"] == "open":
                 pattern[name] = ("open",)
             elif a["node"] == "range":
-                lo, hi = self.eval(a["lo"], scope), self.eval(a["hi"], scope)
+                lo = self.argval(node, name, self.eval(a["lo"], scope))
+                hi = self.argval(node, name, self.eval(a["hi"], scope))
                 if compare(">", lo, hi):
                     fail("E_FORMULA_DOMAIN", f"the range of {name} has lo > hi")
                 pattern[name] = ("range", lo, hi)
             else:
-                pattern[name] = ("val", self.eval(a, scope))
+                pattern[name] = ("val", self.argval(node, name, self.eval(a, scope)))
         return Ref(node, fq, pattern, ty)
 
     def read_cell(self, fq, args, at=None):
@@ -3623,7 +3850,7 @@ class Context:
         t = self.eval(t_node, scope)[1]
         if t > self.A:
             fail("E_FORMULA_FUTURE", "asof(cell, T) with T after the evaluation asof")
-        args = {name: typed(self.eval(a, scope)) for name, a in sorted(read["args"].items())}
+        args = {name: typed(self.argval(read, name, self.eval(a, scope))) for name, a in sorted(read["args"].items())}
         self.tx_reads.append(t)
         return self.read_cell(read["fn"], args, at=t)
 
@@ -3633,7 +3860,7 @@ class Context:
         if t > self.A:
             fail("E_FORMULA_FUTURE", "versions(cell, from, to) with to after the evaluation asof")
         self.tx_reads.append(t)
-        args = {name: typed(self.eval(a, scope)) for name, a in sorted(read["args"].items())}
+        args = {name: typed(self.argval(read, name, self.eval(a, scope))) for name, a in sorted(read["args"].items())}
         fq = read["fn"]
         descriptor, fn_hash, _ = self.rely(fq, self.A)
         if descriptor["code"]["lang"] != "stored":
@@ -3774,6 +4001,41 @@ class Context:
 
     def f_weekday(self, node, scope):
         return ("number", Dec.of_int(self._d(node["args"][0], scope).isoweekday()))
+
+    def f_integer(self, node, scope):  # spec-0.7.3 (15.7)
+        try:
+            return integer_value(self._num(node["args"][0], scope))
+        except ArithmeticFault as e:
+            raise FormulaError(e.code, e.detail) from None
+
+    def f_to_year(self, node, scope):
+        n = self._num(node["args"][0], scope)
+        if not n.is_integer():
+            fail("E_FORMULA_DOMAIN", "to_year() takes a whole number")
+        try:
+            return ("year", _year_of_number(n.to_int()))
+        except ArithmeticFault as e:
+            raise FormulaError(e.code, e.detail) from None
+
+    def f_year_of(self, node, scope):
+        v = self.eval(node["args"][0], scope)
+        return ("year", v[1][:4])
+
+    def f_year_start(self, node, scope):
+        return ("date", self.eval(node["args"][0], scope)[1] + "-01-01")
+
+    def f_year_end(self, node, scope):
+        return ("date", self.eval(node["args"][0], scope)[1] + "-12-31")
+
+    def f_month_of(self, node, scope):
+        return ("month", self.eval(node["args"][0], scope)[1][:7])
+
+    def f_month_start(self, node, scope):
+        return ("date", self.eval(node["args"][0], scope)[1] + "-01")
+
+    def f_month_end(self, node, scope):
+        m = self.eval(node["args"][0], scope)[1]
+        return ("date", _end_of_month(datetime.date(int(m[:4]), int(m[5:]), 1)).isoformat())
 
     def f_end_of_month(self, node, scope):
         return ("date", _end_of_month(self._d(node["args"][0], scope)).isoformat())
@@ -3964,6 +4226,10 @@ def _enumerate(kind, lo, hi):
     if kind == "date":
         a, b = _date(lo).toordinal(), _date(hi).toordinal()
         return [datetime.date.fromordinal(o).isoformat() for o in range(a, b + 1)]
+    if kind == "year":  # spec-0.7.3
+        return [f"{y:04d}" for y in range(int(lo), int(hi) + 1)]
+    if kind == "month":
+        return [_month_of_ordinal(n) for n in range(_period_ordinal(lo), _period_ordinal(hi) + 1)]
     lo_d, hi_d = Dec.parse(lo), Dec.parse(hi)
     if not (lo_d.is_integer() and hi_d.is_integer()):
         fail("E_FORMULA_DOMAIN", "a range over a computed number argument has integer ends")
@@ -3985,7 +4251,7 @@ def round_micros(us):
 
 def compare(op, a, b):
     kind = a[0]
-    if kind == "number":
+    if kind in NUMERIC:  # an integer and a number compare as numbers (spec-0.7.3)
         c = fdecimal.cmp(a[1], b[1])
     else:
         x, y = a[1], b[1]
@@ -4004,6 +4270,15 @@ def arith(op, a, b, ta, tb):
     """+ - * / ^ on scalars, with the operand types for dates, instants and durations."""
     try:
         ka, kb = a[0], b[0]
+        ka, kb = ("number" if ka == "integer" else ka), ("number" if kb == "integer" else kb)
+        for kind in ("year", "month"):  # spec-0.7.3 (15.8)
+            if kind in (ka, kb):
+                ordinal = _period_ordinal if kind == "month" else int
+                back = _month_of_ordinal if kind == "month" else _year_of_number
+                if ka == kb == kind:
+                    return ("number", Dec.of_int(ordinal(a[1]) - ordinal(b[1])))
+                point, n, sign = (a, b, (1 if op == "+" else -1)) if ka == kind else (b, a, 1)
+                return (kind, back(ordinal(point[1]) + sign * n[1].to_int()))
         if op in ("+", "-"):
             if ka == "number" and kb == "number":
                 return ("number", (fdecimal.add if op == "+" else fdecimal.sub)(a[1], b[1]))
@@ -4016,8 +4291,10 @@ def arith(op, a, b, ta, tb):
             else:
                 point, n, unit, sign = b, a, ta.unit, 1
             if point[0] == "date":
-                days = _int_of(n[1], "a number of days")
-                return ("date", _date_of_ordinal(_date(point[1]).toordinal() + sign * days))
+                days = n[1].fraction() * _unit_factor(unit, "date")  # wk is seven days (spec-0.7.3, D140)
+                if days.denominator != 1:
+                    raise ArithmeticFault("E_FORMULA_DOMAIN", "a date moves by a whole number of days")
+                return ("date", _date_of_ordinal(_date(point[1]).toordinal() + sign * int(days)))
             us = n[1].fraction() * _unit_factor(unit, "instant")
             if us.denominator != 1:
                 raise ArithmeticFault("E_FORMULA_DOMAIN", "an instant moves by whole microseconds")

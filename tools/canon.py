@@ -54,6 +54,9 @@ ERROR_CODES = (
     "E_CANON_NUMBER",
     "E_CANON_UNIT",
     "E_CANON_DATE",
+    "E_CANON_INTEGER",  # spec-0.7.3 (3.8)
+    "E_CANON_YEAR",  # spec-0.7.3 (3.9)
+    "E_CANON_MONTH",  # spec-0.7.3 (3.9)
     "E_CANON_INSTANT",
     "E_CANON_STRING",
     "E_CANON_BLOB",
@@ -135,8 +138,8 @@ LIMITS = {
     "declaration_entries": 16,  # entries per declared function name (spec-0.4.3)
 }
 
-TYPES = ("blob", "boolean", "date", "instant", "number", "string")
-VALID_TIME_TYPES = ("date", "instant", "string")
+TYPES = ("blob", "boolean", "date", "instant", "number", "string", "integer", "year", "month")  # the last three: spec-0.7.3
+VALID_TIME_TYPES = ("date", "instant", "string", "year", "month")  # year and month: spec-0.7.3
 SLICE = "*"
 RESERVED_ARG_NAMES = ("asof", "fn_hash")  # fn_hash since spec-0.4.2: the URI's pin (5.1)
 RESERVED_ARG_PREFIX = "dm_"
@@ -452,6 +455,32 @@ def check_number(text, path):
         fail("E_CANON_LIMIT", f"number longer than {LIMITS['number']} characters", path)
 
 
+_INTEGER_FORM = re.compile(r"-?(0|[1-9][0-9]*)")  # spec-0.7.3 (3.8)
+_YEAR = re.compile(r"[0-9]{4}")
+_MONTH = re.compile(r"([0-9]{4})-([0-9]{2})")
+
+
+def check_integer(text, path):
+    """An integer (3.8, spec-0.7.3): a number's form without a fraction, not -0, at most 128 characters."""
+    if not _INTEGER_FORM.fullmatch(text) or text == "-0":
+        fail("E_CANON_INTEGER", f"not an integer: {text!r}", path)
+    if len(text) > LIMITS["number"]:
+        fail("E_CANON_LIMIT", f"integer longer than {LIMITS['number']} characters", path)
+
+
+def check_year(text, path):
+    """A year (3.9, spec-0.7.3): four digits, 0001 to 9999."""
+    if not _YEAR.fullmatch(text) or text == "0000":
+        fail("E_CANON_YEAR", f"not a year YYYY, 0001 to 9999: {text!r}", path)
+
+
+def check_month(text, path):
+    """A month (3.9, spec-0.7.3): YYYY-MM, a year as above and a month 01 to 12."""
+    m = _MONTH.fullmatch(text)
+    if not m or m.group(1) == "0000" or not 1 <= int(m.group(2)) <= 12:
+        fail("E_CANON_MONTH", f"not a month YYYY-MM: {text!r}", path)
+
+
 def _calendar_date(y, m, d):
     try:
         datetime.date(int(y), int(m), int(d))
@@ -522,6 +551,12 @@ def check_lexical(type_, value, path):
         check_instant(value, path)
     elif type_ == "blob":
         check_blob(value, path)
+    elif type_ == "integer":  # spec-0.7.3
+        check_integer(value, path)
+    elif type_ == "year":
+        check_year(value, path)
+    elif type_ == "month":
+        check_month(value, path)
     else:
         check_text(value, path, "string")
 
@@ -954,13 +989,13 @@ def check_function(desc, path="$"):
         elif "unit" in decl:
             fail("E_CANON_UNIT", "only number arguments have a unit", f"{p}.unit")
         if decl["valid"] and decl["type"] not in VALID_TIME_TYPES:
-            fail("E_CANON_TYPE", "a valid-time argument must be a date, instant or string", p)
+            fail("E_CANON_TYPE", "a valid-time argument must be a date, instant, string, year or month", p)
         if "classes" in decl:  # spec-0.5.0 (16.5): the argument holds an object key of one of the classes
             if decl["type"] != "string":
                 fail("E_CANON_TYPE", "only a string argument holds an object key", f"{p}.classes")
             _check_class_names(decl["classes"], f"{p}.classes")
-        if decl.get("default") == "asof" and not (decl["valid"] and decl["type"] in ("date", "instant")):
-            fail("E_CANON_TYPE", "the asof default is for a date or instant valid-time argument", f"{p}.default")
+        if decl.get("default") == "asof" and not (decl["valid"] and decl["type"] in ("date", "instant", "year", "month")):
+            fail("E_CANON_TYPE", "the asof default is for a date, instant, year or month valid-time argument", f"{p}.default")
         if "key_normalisation" in decl and (decl["type"] != "string" or "classes" in decl):
             fail("E_CANON_TYPE", "key_normalisation is for a string argument without classes", f"{p}.key_normalisation")
         if "extent" in decl:
@@ -1001,8 +1036,9 @@ def _check_class_names(names, path):
 
 
 def type_key(type_, lexical):
-    """The order of a type's values (SPEC 15.13): numbers numerically, the others by code point."""
-    if type_ == "number":
+    """The order of a type's values (SPEC 15.13): numbers and integers numerically, the others by code point (years and
+    months are fixed width, so that is their chronological order)."""
+    if type_ in ("number", "integer"):
         whole, _, frac = lexical.lstrip("-").partition(".")
         from fractions import Fraction
         value = Fraction(int(whole + frac), 10 ** len(frac))
@@ -1024,8 +1060,8 @@ def check_extent(decl, path):
         if len(ext) > LIMITS["extent"]:
             fail("E_CANON_LIMIT", f"more than {LIMITS['extent']} extent values", path)
         return
-    if type_ not in ("date", "number"):
-        fail("E_CANON_TYPE", "an extent range is for date and number arguments", path)
+    if type_ not in ("date", "number", "integer", "year", "month"):  # integer, year, month: spec-0.7.3
+        fail("E_CANON_TYPE", "an extent range is for date, number, integer, year and month arguments", path)
     for end in ("hi", "lo"):
         check_lexical(type_, ext[end], f"{path}.{end}")
         if type_ == "number" and "." in ext[end]:
@@ -1159,7 +1195,7 @@ def check_receipt_form(r, path="$"):
         if args.get(name) != r["valid"][name]:
             fail("E_VALID_MISMATCH", f"valid.{name} does not echo cell.args.{name}", f"{path}.valid")
         if r["valid"][name]["type"] not in VALID_TIME_TYPES:
-            fail("E_VALID_MISMATCH", "valid-time arguments are dates, instants or strings", f"{path}.valid")
+            fail("E_VALID_MISMATCH", "valid-time arguments are dates, instants, strings, years or months", f"{path}.valid")
     # Fixed-width instants compare correctly as strings.
     if not r["tx"] <= r["asof"] <= r["issued"]:
         fail("E_TIME_ORDER", "requires tx <= asof <= issued", path)
@@ -1171,7 +1207,7 @@ def check_receipt_form(r, path="$"):
 # ---------------------------------------------------------------------------
 # Slice objects and manifests (SPEC 15.13): slice-as-lineage.
 
-RANGE_TYPES = ("date", "instant", "number", "string")
+RANGE_TYPES = ("date", "instant", "number", "string", "integer", "year", "month")  # the last three: spec-0.7.3
 
 
 def _is_version_slice(obj):
@@ -2958,6 +2994,7 @@ URI_CODES = (
     "E_CANON_PERCENT", "E_CANON_TYPE", "E_CANON_NUMBER", "E_CANON_DATE", "E_CANON_INSTANT",
     "E_CANON_STRING", "E_CANON_BLOB", "E_CANON_LIMIT", "E_ARG_UNKNOWN", "E_ARG_MISSING",
     "E_CANON_HEX",  # spec-0.4.2: a fn_hash= that is not 64 lowercase hex digits
+    "E_CANON_INTEGER", "E_CANON_YEAR", "E_CANON_MONTH",  # spec-0.7.3
 )
 # spec-0.6.0 (5.9): the faults a whatif answer may carry beyond the formula faults (E_WHATIF_NO_SOLUTION, with solve)
 WHATIF_FAULT = "E_WHATIF_NO_SOLUTION"
@@ -3830,7 +3867,7 @@ def _call_args(fq, descriptor, bound, asof, env, defaults):
             at = asof or env.get("now")
             if at is None:
                 fail("E_ARG_MISSING", f"{fq} needs {name}: its asof default needs an asof")
-            value = at if decl["type"] == "instant" else at[:10]
+            value = at if decl["type"] == "instant" else at[:{"year": 4, "month": 7}.get(decl["type"], 10)]  # spec-0.7.3
             bound[name] = ("typed", {"type": decl["type"], "value": value})
             defaults.append({"from": name, "kind": "default", "to": value})
             continue
@@ -3917,6 +3954,12 @@ def _call_read(raw, decl, path, env):
     if kind == "open":
         return SLICE
     type_ = decl["type"]
+    if type_ in ("integer", "year", "month"):  # spec-0.7.3 (5.8): a number token or digit run, read as the type's form
+        if kind == "token" and value[0] in ("number", "digit-run"):
+            check_lexical(type_, value[1], path)
+            return {"type": type_, "value": value[1]}
+        written = "a quoted string" if kind == "quoted" else "an object" if kind == "object" else f"the token {value[1]!r}"
+        fail("E_CANON_TYPE", f"{written} for a {type_} argument", path)
     if kind == "token" and value[0] == "digit-run" and type_ not in ("string", "blob") \
             and not decl.get("classes"):  # K11: where a digit run is no string, today's code for it
         fail(_digit_run_code(value[1]), f"{value[1]!r} is not a {type_} (5.8)", path)
