@@ -20,7 +20,7 @@ https://datumesh.com/cell/datumesh.com/relay/ecb.europa.eu/fx_reference(USD,2026
 
 Get data in a browser, Excel, Google Sheets, pandas, curl or JavaScript, calculate with the `datumesh` command, or give the mesh to an agent: **[datumesh.com/docs](https://datumesh.com/docs/)**. The rest of this README is the specification itself.
 
-This repository is the protocol's specification ([SPEC.md](SPEC.md), revision `spec-0.7.0`, with [units.md](units.md)), its JSON Schemas ([schemas/](schemas/)), its test vectors ([vectors/](vectors/)), a reference canonicaliser used to generate and check them ([tools/canon.py](tools/canon.py)), and the reference implementation of the formula dialect, the default language of computed functions ([tools/formula.py](tools/formula.py), with [tools/fdecimal.py](tools/fdecimal.py) for its decimal arithmetic; SPEC.md section 15). They are test tools, not libraries. The design record of `spec-0.4.0` is [DESIGN-0.4.0.md](DESIGN-0.4.0.md).
+This repository is the protocol's specification ([SPEC.md](SPEC.md), revision `spec-0.7.2`, with [units.md](units.md)), its JSON Schemas ([schemas/](schemas/)), its test vectors ([vectors/](vectors/)), a reference canonicaliser used to generate and check them ([tools/canon.py](tools/canon.py)), and the reference implementation of the formula dialect, the default language of computed functions ([tools/formula.py](tools/formula.py), with [tools/fdecimal.py](tools/fdecimal.py) for its decimal arithmetic; SPEC.md section 15). They are test tools, not libraries. The design record of `spec-0.4.0` is [DESIGN-0.4.0.md](DESIGN-0.4.0.md).
 
 ## In ten lines
 
@@ -66,7 +66,7 @@ Two vectors are **evaluator-only**: a mesh that evaluates cell by cell, each cal
 
 This is how the vectors are read; no vector file carries a field for it. Every other `formula-eval` and `excel` vector is expected of a mesh that holds its world alone.
 
-**The full decimal set** (since `spec-0.7.2`). 4,803,056 vectors of the dialect's arithmetic are a release asset, not in the repository: [SPEC.md section 11](SPEC.md#11-test-vectors) describes them, `vectors-full/decimal/SHA256SUMS` holds their checksums, and the `decimal/sample-*` vectors are a sample of them (`python3 tools/gen_vectors_x_sample.py <the asset's directory> --check` rebuilds the sample from the asset and compares).
+**The full decimal set** (since `spec-0.7.3`). 4,803,056 vectors of the dialect's arithmetic are a release asset, not in the repository: [SPEC.md section 11](SPEC.md#11-test-vectors) describes them, `vectors-full/decimal/SHA256SUMS` holds their checksums, and the `decimal/sample-*` vectors are a sample of them (`python3 tools/gen_vectors_x_sample.py <the asset's directory> --check` rebuilds the sample from the asset and compares).
 
 The `exp` hard cases (where EXP-T48's result differs from the correctly rounded value; the algorithm wins, SPEC 15.9.3) are 116: the 61 lines of `exp.jsonl.gz` marked `hard`, and the 55 of `exp_hard_x55.jsonl.gz`. All 116 are in the sample (`decimal/sample-exp` and `decimal/sample-exp-hard-x55`), each with the correctly rounded value beside it in `mpdecimal`.
 

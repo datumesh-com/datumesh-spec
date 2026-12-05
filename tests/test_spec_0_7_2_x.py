@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""spec-0.7.2, the dialect's arithmetic stated, with the full decimal set (SPEC 11, 15.9.2, 15.9.4, 15.10; D134).
+"""spec-0.7.3 (drafted as spec-0.7.2-x), the dialect's arithmetic stated, with the full decimal set (SPEC 11, 15.9.2, 15.9.4, 15.10; D135).
 
 Written by the test writer before the implementation (CONTRACT-spec-0.7.2-x.md). What each part needs:
 
@@ -425,7 +425,7 @@ class CrosscheckFull(unittest.TestCase):
 class SpecText(unittest.TestCase):
     def test_phrases(self):
         for phrase in (
-            "#### 15.9.4 Day counts", "| D134 |", "### spec-0.7.2",
+            "#### 15.9.4 Day counts", "| D135 |", "### spec-0.7.3",
             "ISDA 2006 Definitions 4.16(e)", "ISDA 2006 4.16(b)", "ISDA 2006 4.16(f), bond basis",
             "ISDA 2006 4.16(g), Eurobond basis", "Excel's `YEARFRAC` with basis 0",
             "(1) if `D1` is the last day of February, then `d2` becomes 30 when `D2` is also the last day of February, "
@@ -435,7 +435,7 @@ class SpecText(unittest.TestCase):
             "`v0 + ((v1 - v0) * (x - x0)) / (x1 - x0)`, in that order, each `+`, `-`, `*` and `/` a dialect operation "
             "rounded once",
             "computed exactly and rounded once",
-            "**The full decimal set** (since `spec-0.7.2`, D134)", "`vectors-full/decimal/SHA256SUMS`",
+            "**The full decimal set** (since `spec-0.7.3`, D135)", "`vectors-full/decimal/SHA256SUMS`",
             "`tools/decimal_ref.py`", "`tools/gen_decimal_full.py`", "`tools/gen_vectors_x_sample.py`",
         ):
             with self.subTest(phrase[:40]):

@@ -324,7 +324,7 @@ class SpecText(unittest.TestCase):
         return FLAT[FLAT.index(start):FLAT.index(end)]
 
     def test_status_line(self):
-        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.1` \(unreleased\)\.")
+        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.[12]`\.")  # spec-0.7.2 bumps the revision
 
     def test_each_new_code_in_10_2(self):
         table = self.section("### 10.2 Error codes", "### 10.3")
@@ -338,7 +338,7 @@ class SpecText(unittest.TestCase):
         changes = SPEC[SPEC.index("## 14. Changes"):]
         self.assertLess(changes.index("### spec-0.7.1"), changes.index("### spec-0.7.0"))
         entry = self.section("### spec-0.7.1", "### spec-0.7.0")
-        for word in ("Unreleased", "E_LISTED_ELSEWHERE", "E_FILES_DOC", "E_KEY_NOT_HELD", "9.10", "spec-0.8",
+        for word in ("Released 2026-12-05", "E_LISTED_ELSEWHERE", "E_FILES_DOC", "E_KEY_NOT_HELD", "9.10", "spec-0.8",
                      "Additive", "161"):
             self.assertIn(word, entry)
 

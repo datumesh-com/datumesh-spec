@@ -505,11 +505,11 @@
         "convert",
         "expr"
       ],
-      "description": "decimal vectors: the operation (SPEC 11); the ops after mod since spec-0.7.2."
+      "description": "decimal vectors: the operation (SPEC 11); the ops after mod since spec-0.7.3."
     },
     "cases": {
       "type": "array",
-      "description": "decimal vectors: each case's arguments. Since spec-0.7.2 an argument may also be an array of [key, value] pairs (interpolate) or an object of names' values (expr).",
+      "description": "decimal vectors: each case's arguments. Since spec-0.7.3 an argument may also be an array of [key, value] pairs (interpolate) or an object of names' values (expr).",
       "items": {
         "type": "array",
         "items": {
@@ -541,7 +541,7 @@
     "source": {
       "type": "string",
       "pattern": "^[a-z0-9_A-Z]+\\.jsonl\\.gz$",
-      "description": "spec-0.7.2, decimal sample vectors: the file of the full decimal set the cases come from (SPEC 11)."
+      "description": "spec-0.7.3, decimal sample vectors: the file of the full decimal set the cases come from (SPEC 11)."
     },
     "lines": {
       "type": "array",
@@ -549,7 +549,7 @@
         "type": "integer",
         "minimum": 1
       },
-      "description": "spec-0.7.2, decimal sample vectors: each case's line number i in that file."
+      "description": "spec-0.7.3, decimal sample vectors: each case's line number i in that file."
     },
     "results": {
       "type": "array",

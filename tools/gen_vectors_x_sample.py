@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""spec-0.7.2: a sample of the full decimal set, in the kind `decimal` (SPEC 11, 15.9, 15.9.4).
+"""spec-0.7.3: a sample of the full decimal set, in the kind `decimal` (SPEC 11, 15.9, 15.9.4).
 
 The full decimal set is 4,803,056 vectors in 53 gzip files of JSON lines (one vector per line: `i`, `op`, `args`,
 `class`, `result`; compound lines carry `expr`), written by tools/gen_decimal_full.py from the spec text and checked
@@ -44,7 +44,7 @@ if str(HERE) not in sys.path:
 OUT = ROOT / "vectors" / "decimal"
 PER_FILE = 500
 PER_STRATUM = 3
-PREFIX = "spec-0.7.2: "
+PREFIX = "spec-0.7.3: "
 
 YF = {"yf_act360": "act/360", "yf_act365f": "act/365f", "yf_actact": "act/act_isda", "yf_30360": "30/360",
       "yf_30e360": "30e/360", "yf_30360us": "30/360_us"}

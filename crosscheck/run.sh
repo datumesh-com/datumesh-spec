@@ -26,7 +26,7 @@
 #   that set twice, which checks its determinism.
 set -eu
 if [ "${1:-}" = "--full" ]; then
-  # The full decimal set (spec-0.7.2, D134), a local directory holding the release asset: checked against
+  # The full decimal set (spec-0.7.3, D135), a local directory holding the release asset: checked against
   # vectors-full/decimal/SHA256SUMS, run through the reference (and FORMULA_RUNNER, when set), compared with compare.py.
   # Only the kind decimal; the library sets are not run in this mode.
   DIR=${2:?"usage: crosscheck/run.sh --full DIR"}

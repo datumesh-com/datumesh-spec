@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""The full decimal set (spec-0.7.2, SPEC 11, 15.9; D134) as vectors of the kind decimal, for crosscheck/run.sh --full.
+"""The full decimal set (spec-0.7.3, SPEC 11, 15.9; D135) as vectors of the kind decimal, for crosscheck/run.sh --full.
 
 The set is a directory of 53 gzip files of JSON lines (one case per line, written by tools/gen_decimal_full.py; a
 release asset, not in git). Its checksums are vectors-full/decimal/SHA256SUMS.

@@ -263,7 +263,7 @@ def _reject_surrogates(value, path="$"):
 
 
 def jcs(value):
-    # Fast path (speed-up, spec-0.7.2-x): for a plain value with no numbers and only ASCII member names,
+    # Fast path (speed-up, spec-0.7.2-x, released in spec-0.7.3): for a plain value with no numbers and only ASCII member names,
     # json.dumps writes the same bytes as _jcs. Anything else, and any doubt (a lone surrogate, which the
     # strict encode refuses; an exception of any kind), goes to jcs_reference, which gives the same bytes or
     # the same exception as it always did.
