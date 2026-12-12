@@ -52,6 +52,7 @@ FLAT = re.sub(r"\s+", " ", SPEC)
 NEW = {v["id"]: v for v in G.VECTORS}
 ALL = {v["id"]: v for v in canon.load_vectors()}
 BASE = "spec-0.7.0"  # the release this round starts from
+RELEASE = "spec-0.7.1"  # this round's own release
 
 
 def git(*args):
@@ -59,8 +60,8 @@ def git(*args):
 
 
 def has_base():
-    return subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", BASE + "^{commit}"],
-                          capture_output=True).returncode == 0
+    return all(subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", t + "^{commit}"],
+                              capture_output=True).returncode == 0 for t in (BASE, RELEASE))
 
 
 class VectorFiles(unittest.TestCase):
@@ -73,7 +74,7 @@ class VectorFiles(unittest.TestCase):
                 self.assertTrue(vec["description"].startswith("spec-0.7.1: "))
                 self.assertEqual(vec["valid"], not id_.startswith("invalid/"))
 
-    @unittest.skipUnless(has_base(), "the spec-0.7.0 tag is not in this clone")
+    @unittest.skipUnless(has_base(), "the spec-0.7.0 or spec-0.7.1 tag is not in this clone")
     def test_no_existing_vector_changed(self):
         names = [n for n in git("ls-tree", "-r", "--name-only", BASE, "--", "vectors").decode().split("\n")
                  if n.endswith(".json")]
@@ -81,7 +82,10 @@ class VectorFiles(unittest.TestCase):
         for n in names:
             self.assertTrue((ROOT / n).exists(), f"{n} was removed or moved")
             self.assertEqual((ROOT / n).read_bytes(), git("show", f"{BASE}:{n}"), n)
-        self.assertEqual(len(ALL) - len(names), len(NEW))
+        # the vectors this round added: those at its own release tag, not HEAD (later rounds add more)
+        released = [n for n in git("ls-tree", "-r", "--name-only", RELEASE, "--", "vectors").decode().split("\n")
+                    if n.endswith(".json")]
+        self.assertEqual(len(released) - len(names), len(NEW))
 
     def test_every_vector_named_in_s6_and_s7(self):
         for id_ in ("envelope/not-covered-listed-elsewhere", "describe/find-result-listed", "describe/function-listed",

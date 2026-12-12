@@ -48,11 +48,11 @@ class SpecText(unittest.TestCase):
                 self.assertIn(word, entry)
 
     def test_nothing_else_changes(self):
-        # Against the spec-0.7.1 release: only SPEC.md, README.md and tests change.
-        out = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", "refs/tags/spec-0.7.1", "--", "."],
+        # Between the spec-0.7.1 and spec-0.7.2 releases: only SPEC.md, README.md and tests change.
+        out = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", "refs/tags/spec-0.7.1", "refs/tags/spec-0.7.2", "--", "."],
                              capture_output=True, text=True)
         if out.returncode != 0:
-            self.skipTest("no git history or no tag spec-0.7.1")
+            self.skipTest("no git history or no tag spec-0.7.1 or spec-0.7.2")
         changed = [p for p in out.stdout.split() if p]
         for p in changed:
             with self.subTest(p):
