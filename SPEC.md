@@ -1,6 +1,6 @@
 # Datumesh protocol, version 1
 
-Status: draft, revision `spec-0.7.2`. Identifier in data: `datumesh/1`. Changes are listed in section 14.
+Status: draft, revision `spec-0.7.3`. Identifier in data: `datumesh/1`. Changes are listed in section 14.
 
 Datumesh is an open protocol for addressable, verifiable data cells: a name, a resolver, a signed answer, and a lineage you can follow. This document defines how a cell is named (the cell URI), how it is written as canonical bytes, what a signed answer (a receipt) contains, what a mesh returns around it (the response envelope), how keys are published, and how a verifier checks a receipt, including receipts whose lineage cites whole slices of cells. Section 15 defines the formula dialect, the default language of computed functions. The units a function may declare are listed in `units.md`, which is part of this specification. Storage formats, wire protocols, resolvers and the engine are out of scope.
 
@@ -1584,7 +1584,7 @@ Every choice this specification makes where its brief left room, with the main a
 
 ### spec-0.7.3
 
-Unreleased. One release for two rounds (the user's answer 3 of 5 Dec 2026): the audit branch `spec-0.7.2-x`, drafted as spec-0.7.2 and renumbered (its decision D134 is D135 here, since the released spec-0.7.2's D134 marks 9.10 provisional), and the units, integer, year and month round of `CONTRACT-units-year-integer.md` (D136 to D141, below the arithmetic).
+Released 2026-12-12. One release for two rounds (the user's answer 3 of 5 Dec 2026): the audit branch `spec-0.7.2-x`, drafted as spec-0.7.2 and renumbered (its decision D134 is D135 here, since the released spec-0.7.2's D134 marks 9.10 provisional), and the units, integer, year and month round of `CONTRACT-units-year-integer.md` (D136 to D141, below the arithmetic).
 
 The dialect's arithmetic stated, with the full decimal set (D135). **Additive**: no grammar, receipt, descriptor or hash changes, and every existing vector file is byte-identical; `vectors/` gains files only (52 `decimal/sample-*`). The day counts, the interpolation steps and `convert`'s rounding are stated as the reference and the engine already computed them. The one behaviour that changes is the reference's: negating a positive number of 128 characters is now `E_FORMULA_RANGE` (15.9.1 always required it).
 
