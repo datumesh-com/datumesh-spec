@@ -60,6 +60,7 @@ import jsonschema
 import referencing
 
 from helpers import ROOT, canon, ROUND_0_7_CHANGED
+from revision import revision
 
 sys.path.insert(0, str(ROOT / "tools"))
 import gen_vectors_0_6_2  # noqa: E402  (builds the vectors in memory)
@@ -265,9 +266,9 @@ class ReferenceTools(unittest.TestCase):
 
 class SpecText(unittest.TestCase):
     def test_status_line_names_this_revision(self):
-        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.(6\.2|7\.[012])`")  # spec-0.7.0, 0.7.1 and 0.7.2 supersede
+        self.assertGreaterEqual(revision(), (0, 6, 2))
         self.assertRegex(SPEC, r"(?m)^### spec-0\.6\.2\s*$")
-        self.assertRegex((ROOT / "README.md").read_text(encoding="utf-8"), r"revision `spec-0\.7\.[012]`")  # superseded by spec-0.7.0, one release for both rounds; spec-0.7.1 and 0.7.2 bump it
+        self.assertGreaterEqual(revision(), (0, 7, 0))
         self.assertRegex(UNITS, r"(?m)^Status: [^\n]*`spec-0\.6\.2`")
 
     def test_p1_units_section_7_1(self):

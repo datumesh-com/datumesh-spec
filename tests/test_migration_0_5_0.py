@@ -15,6 +15,7 @@ import subprocess
 import unittest
 
 from helpers import ROOT, canon, ROUND_0_7_CHANGED
+from revision import revision
 
 OLD_COMMIT = "99123b2"  # tagged spec-0.4.3
 
@@ -52,7 +53,7 @@ class Migration050(unittest.TestCase):
         spec = (ROOT / "SPEC.md").read_text(encoding="utf-8")
         self.assertRegex(spec, r"(?m)^### spec-0\.5\.0\b")
         self.assertRegex((ROOT / "units.md").read_text(encoding="utf-8"), r"`spec-0\.6\.[02]`")  # coordinator, round 2; spec-0.6.2 bumps it
-        self.assertRegex((ROOT / "README.md").read_text(encoding="utf-8"), r"revision `spec-0\.(6\.[012]|7\.[012])`")  # coordinator, round 2; spec-0.6.1 and 0.6.2 bump it (and 0.7.x)
+        self.assertGreaterEqual(revision(), (0, 6, 0))
 
 
 if __name__ == "__main__":

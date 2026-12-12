@@ -49,6 +49,7 @@ import jsonschema
 import referencing
 
 from helpers import ROOT, canon
+from revision import revision
 
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -507,7 +508,7 @@ class SpecText(unittest.TestCase):
                        "510 new literals, 727 in all", "8.3 corrected (D142)", "`vectors/` gains files only (written by "
                        "`tools/gen_vectors_0_7_3.py`)"):
             self.assertIn(phrase, entry)
-        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.3`\.")
+        self.assertGreaterEqual(revision(), (0, 7, 3))
 
     def test_units_md(self):
         for heading in ("### 2.5 SI units with prefixes", "### 2.6 Tonnes, time, areas, volumes and energy",
