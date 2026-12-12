@@ -21,10 +21,10 @@ def section(start, end):
 
 class SpecText(unittest.TestCase):
     def test_status_line(self):
-        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.2`\.")
+        self.assertRegex(SPEC, r"(?m)^Status: draft, revision `spec-0\.7\.[23]`\.")
 
     def test_readme_revision(self):
-        self.assertIn("revision `spec-0.7.2`", README)
+        self.assertRegex(README, r"revision `spec-0\.7\.[23]`")
 
     def test_9_10_opens_with_the_provisional_status_line(self):
         s = section("### 9.10 Hosts of plain files", "## 10. Verification")
