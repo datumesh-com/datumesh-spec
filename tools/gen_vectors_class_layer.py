@@ -5,7 +5,7 @@
 The outputs (ASTs, bodies, hashes, lineages, fuel) are what tools/formula.py, tools/canon.py and tools/subclass.py
 give. Every figure and every code is also stated here by hand, from the text, and the build fails when the two differ.
 
-    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,invalid}/layer-*
+    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,receipt,invalid}/layer-*
     python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
@@ -117,7 +117,8 @@ def add(id_, kind, description, error=None, **fields):
         if "error" in got:
             raise SystemExit(f"{id_}: {got['detail']}")
         for k in ("ast", "ast_sha256", "body", "inputs", "returns", "asof_dependent", "lineage", "tx", "receipt_asof",
-                  "fuel_used", "receipt_hash", "flattened", "class_hash", "methods", "rebuilt_from", "value"):
+                  "fuel_used", "receipt_hash", "flattened", "class_hash", "methods", "rebuilt_from", "value",
+                  "canonical", "sha256", "sig", "level"):
             if k in got and k not in vec:
                 vec[k] = got[k]
         bad = canon.check_vector(vec)
@@ -277,6 +278,32 @@ b = define("super-reads-itself", "The parent's balance reads itself at the day b
 days("super-reads-itself-p", b, "p/balance", (100, 150, 130, 160, 200))
 days("super-reads-itself-super", b, "s/super_balance", (100, 160, 150, 190, 240))
 days("super-reads-itself-s", b, "s/balance", (110, 170, 160, 200, 250))
+
+
+def receipt(name, description, b, fn, d, want, inputs, value=None, error=None):
+    """A `receipt` vector: the receipt of fn on the day d, whose figure is `want`, with all that step 7 of 10.1 asks for.
+    `inputs` are the cells it cites, by name and value, stated by hand. `value`: signed again with that value instead."""
+    w = F.world_of(b.world())
+    r = w.get(f"{H}/{fn}", {"account": text("k"), "day": day(d)}, AS).receipt
+    cited = [json.loads(w.receipts[i]) for i in r["inputs"]]
+    if r["value"] != want or sorted((f"{c['cell']['ns']}/{c['cell']['fn']}", c["value"]) for c in cited) != sorted(
+            (f"{H}/{n}", v) for n, v in inputs):
+        raise SystemExit(f"{name}: {r['value']}, from {[(c['cell']['fn'], c['value']) for c in cited]}")
+    recompute = {"descriptor": b.fn[f"{H}/{fn}"], "inputs": {i: w.receipts[i] for i in r["inputs"]}, "value": num(want)}
+    if value is not None:
+        r = canon.sign_receipt({k: v for k, v in dict(r, value=value).items() if k != "sig"}, F.host_seed(F.ENGINE_HOST))
+    add(("invalid/receipt-layer-" if error else "receipt/layer-") + name, "receipt", description, error,
+        input=json.dumps(r, indent=2), keys=F.key_env([H]), recompute=recompute,
+        **({} if error else {"level": "recomputed"}))
+
+
+receipt("super-computed", "S/balance on 5 January, 250, whose body calls super: it cites S/super_balance, by its receipt.", b,
+        "s/balance", "2026-01-05", "250", [("s/super_balance", "240")])
+receipt("super-copy-computed", "S/super_balance on 5 January, 240, the parent's text as S sees it: it cites S/balance of the day "
+        "before and the parent's recorded move.", b, "s/super_balance", "2026-01-05", "240",
+        [("s/balance", "200"), ("p/moves", "40")])
+receipt("super-value-mismatch", "The receipt of S/balance on 5 January signed again with 260: its inputs give 250.", b,
+        "s/balance", "2026-01-05", "250", [("s/super_balance", "240")], value="260", error="E_VALUE_MISMATCH")
 b = define("super-reads-itself-three-levels", "T under S under P, each with super.balance: every step adds 10 and 1.", b, "t",
            {"balance": ("super.balance(day) + 1", AD)}, parent="s",
            bodies={"balance": "@t/super_balance(account: account, day: day) + 1",
