@@ -1,0 +1,8 @@
+{
+  "id": "invalid/slice-where-further-member",
+  "kind": "slice",
+  "description": "rows-by-value: Exactly cell and value.",
+  "valid": false,
+  "input": "{\n  \"cell\": {\n    \"args\": {\n      \"id\": \"*\"\n    },\n    \"fn\": \"date\",\n    \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\n    \"ns\": \"data.example.org\"\n  },\n  \"value\": {\n    \"type\": \"date\",\n    \"value\": \"2026-03-01\"\n  },\n  \"from\": \"2026-02-01T00:00:00.000000Z\"\n}",
+  "error": "E_SCHEMA"
+}

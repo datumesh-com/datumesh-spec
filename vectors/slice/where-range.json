@@ -1,0 +1,10 @@
+{
+  "id": "slice/where-range",
+  "kind": "slice",
+  "description": "rows-by-value: With a range.",
+  "valid": true,
+  "input": "{\n  \"cell\": {\n    \"args\": {\n      \"id\": {\n        \"hi\": \"b\",\n        \"lo\": \"a\",\n        \"type\": \"string\"\n      }\n    },\n    \"fn\": \"date\",\n    \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\n    \"ns\": \"data.example.org\"\n  },\n  \"value\": {\n    \"type\": \"date\",\n    \"value\": \"2026-03-01\"\n  }\n}",
+  "canonical": "{\"cell\":{\"args\":{\"id\":{\"hi\":\"b\",\"lo\":\"a\",\"type\":\"string\"}},\"fn\":\"date\",\"fn_hash\":\"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\"ns\":\"data.example.org\"},\"value\":{\"type\":\"date\",\"value\":\"2026-03-01\"}}",
+  "sha256": "dec8c7b983cbd5012a5f36bffc95a942de42d303444c1a7450e626d3c3083c8c",
+  "slice_id": "dec8c7b983cbd5012a5f36bffc95a942de42d303444c1a7450e626d3c3083c8c"
+}

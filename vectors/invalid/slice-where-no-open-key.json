@@ -1,0 +1,8 @@
+{
+  "id": "invalid/slice-where-no-open-key",
+  "kind": "slice",
+  "description": "rows-by-value: Its cell has no open or ranged key.",
+  "valid": false,
+  "input": "{\n  \"cell\": {\n    \"args\": {\n      \"id\": {\n        \"type\": \"string\",\n        \"value\": \"a\"\n      }\n    },\n    \"fn\": \"date\",\n    \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\n    \"ns\": \"data.example.org\"\n  },\n  \"value\": {\n    \"type\": \"date\",\n    \"value\": \"2026-03-01\"\n  }\n}",
+  "error": "E_SLICE"
+}
