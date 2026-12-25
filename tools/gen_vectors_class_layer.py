@@ -5,7 +5,7 @@
 The outputs (ASTs, bodies, hashes, lineages, fuel) are what tools/formula.py, tools/canon.py and tools/subclass.py
 give. Every figure and every code is also stated here by hand, from the text, and the build fails when the two differ.
 
-    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,receipt,invalid}/layer-*
+    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,describe,receipt,invalid}/layer-*
     python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
@@ -515,6 +515,31 @@ add("class/layer-extent-not-inherited", "class", "A subclass has no list of its 
     name=f"{H}/credit_note", env={"functions": list(sub.fn.values()), "classes": list(sub.cl.values())},
     input=json.dumps({"keys": {}, "methods": {}, "order": [], "steward": STEWARD,
                       "parent": canon.class_hash(sub.cl[f"{H}/invoice"])}, indent=2))
+
+# ---------------------------------------------------------------------------
+# 16.8: a class answer names an inherited method by the class that defines it (since the classes round; no vector had it).
+
+CN = f"{H}/credit_note"
+cn = canon.define_class(CN, {"keys": {}, "methods": {}, "order": [], "steward": STEWARD,
+                             "parent": canon.class_hash(sub.cl[f"{H}/invoice"])},
+                        {"functions": list(sub.fn.values()), "classes": list(sub.cl.values())})
+
+
+def answer(**fn):
+    """The describe answer of credit_note, which writes no method; `fn`: another name for a method's function."""
+    methods = {}
+    for m, x in cn["methods"].items():
+        s = next(d for d in sub.fn.values() if h(d) == x)["signature"]
+        methods[m] = {"args": {a: d for a, d in s["args"].items() if a not in cn["keys"]},
+                      "fn": fn.get(m, f"{H}/invoice/{m}"), "fn_hash": x, "returns": s["returns"]}
+    return json.dumps({"class": CN, "class_hash": canon.class_hash(cn), "descriptor": cn, "kind": "class",
+                       "methods": methods}, indent=2)
+
+
+add("describe/layer-class-inherited", "describe", "Each inherited method's fn is its defining class's, invoice/net, not "
+    "credit_note/net (16.3, 16.8 step 3).", input=answer())
+add("invalid/describe-layer-class-inherited-other-method", "describe", "The method net with the fn of another method.",
+    "E_DESCRIBE", input=answer(net=f"{H}/invoice/gross"))
 
 GROSS, NET = "@invoice/gross(no: *)", "@invoice/net(no: *)"
 body("over-fill", "A slice of a computed method over its class's keys is filled with the class's list at define.", b,
