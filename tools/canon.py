@@ -1216,7 +1216,18 @@ def _is_version_slice(obj):
     return isinstance(obj, dict) and set(obj) == {"cell", "from", "to"}
 
 
+def _is_value_slice(obj):
+    """Provisional (the rows by value, 4.4): {"cell": a cell object with a marker or range, "value": a typed scalar}."""
+    return isinstance(obj, dict) and set(obj) == {"cell", "value"}
+
+
 def shape_slice(obj, path="$"):
+    if _is_value_slice(obj):
+        if _is_value_slice(obj["cell"]) or _is_version_slice(obj["cell"]):
+            fail("E_SCHEMA", "the cell of a value slice is a cell object", f"{path}.cell")
+        shape_slice(obj["cell"], f"{path}.cell")
+        shape_scalar(obj["value"], f"{path}.value")
+        return
     if _is_version_slice(obj):
         shape_cell(obj["cell"], f"{path}.cell")
         _shape_str(obj, "from", path)
@@ -1241,6 +1252,12 @@ def shape_slice(obj, path="$"):
 def check_slice(obj, path="$"):
     """A slice object: a cell with open (*) or ranged arguments, or a version slice."""
     shape_slice(obj, path)
+    if _is_value_slice(obj):
+        check_slice(obj["cell"], f"{path}.cell")
+        check_scalar(obj["value"], f"{path}.value")
+        if obj["value"]["type"] == "blob":
+            fail("E_CANON_TYPE", "a value slice is not of a blob", f"{path}.value.type")
+        return obj
     if _is_version_slice(obj):
         check_cell(obj["cell"], f"{path}.cell")
         for name in keys_in_order(obj["cell"]["args"]):
@@ -1309,13 +1326,16 @@ def slice_entry(obj, members):
 
 
 def slice_function(obj):
-    cell = obj["cell"] if _is_version_slice(obj) else obj
+    cell = obj["cell"] if _is_version_slice(obj) or _is_value_slice(obj) else obj
     return cell["ns"] + "/" + cell["fn"]
 
 
 def is_slice_member(obj, receipt):
     """Whether a receipt's cell belongs to a slice object (10.1 step 7.5); for a version slice,
     the same cell with tx in [from, to]."""
+    if _is_value_slice(obj):  # the cell is of the slice, and the receipt states the value (never a withdrawal)
+        return is_slice_member(obj["cell"], receipt) \
+            and {"type": receipt.get("type"), "value": receipt.get("value")} == obj["value"]
     cell = receipt["cell"]
     if _is_version_slice(obj):
         return cell == obj["cell"] and obj["from"] <= receipt["tx"] <= obj["to"]
@@ -1770,6 +1790,7 @@ def input_licences(receipt, receipts, manifests, keyenv=None):
             fail("E_INPUT_UNAVAILABLE", f"supplied receipt does not hash to {h}", "$.inputs")
         return r["licence"]
     out = []
+    by_value = False
     for entry in receipt["inputs"]:
         if not entry.startswith("slice:"):
             out.append(get(entry))
@@ -1782,6 +1803,9 @@ def input_licences(receipt, receipts, manifests, keyenv=None):
         if slice_entry(m["slice"], m["members"]) != entry:
             fail("E_INPUT_UNAVAILABLE", f"the manifest given for {entry} is another slice's", "$.inputs")
         out.extend(get(h) for h in m["members"])
+        by_value = by_value or set(m["slice"]) == {"cell", "value"}
+    if by_value and out:  # provisional: rows a value slice does not list count too, by the signer's statement (8.5, 10.3)
+        out.append(receipt["licence"])
     return out
 
 

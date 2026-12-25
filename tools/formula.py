@@ -144,6 +144,7 @@ BUILTINS.update({
     "via": (("link", "target"), (), False),
     "recorded": (("link", "target"), (), False),  # provisional: whether via would find a member (15.13)
     "over": ((), (), True),  # provisional: a slice at the keys of lists (15.13)
+    "where": (("read", "value"), (), False),  # provisional: the members whose value is this (15.13)
     "nearest": (("slice", "x"), ("bound", "along"), False),
     "within": (("slice", "x", "bound"), ("along",), False),
     "interpolate": (("slice", "x"), ("method", "bound", "along"), False),
@@ -1523,7 +1524,7 @@ def _link_classes(node, env, lets=None):
     if node["node"] == "call":
         if node["fn"] == "via":
             return _link_classes(node["args"][1], env, lets)
-        if node["fn"] in ("filter", "last_by", "first_by", "over"):
+        if node["fn"] in ("filter", "last_by", "first_by", "over", "where"):
             return _link_classes(node["args"][0], env, lets)
     return None
 
@@ -1636,7 +1637,12 @@ def _resolve_call(name, args, env):
                 fail("E_FORMULA_ARG_UNKNOWN", f"{name}() has no parameter {label}")
             if param in bound:
                 fail("E_FORMULA_ARG_DUPLICATE", f"{param} is given twice")
-        bound[param] = _unfilled(a, env) if param == "target" else _arg(name, param, a, env)
+        if param in ("target", "read"):
+            bound[param] = _unfilled(a, env)
+        elif name == "where" and _written_object(a, env) is not None:  # as beside '=': a link's value written out
+            bound[param] = _value_or_object(a, env)
+        else:
+            bound[param] = _arg(name, param, a, env)
     for param in required:
         if param not in bound:
             fail("E_FORMULA_ARITY", f"{name}() needs {param}")
@@ -2662,6 +2668,37 @@ class Checker:
         """15.13 'Whether a value is recorded' (provisional): via's rules, a boolean for each member of the link."""
         t = self.b_via(node, scope, args, named)
         return Ty("slice", elem=Ty("boolean"), keys=t.keys)
+
+    def b_where(self, node, scope, args, named):
+        """15.13 'The rows whose value is this' (provisional): the members of a read of a stored function whose value is
+        the one given, which is of the function's type and unit, as '=' takes it."""
+        read = args[0]
+        if read["node"] != "read" or "fn_hash" in read \
+                or not any(a["node"] in ("open", "range") for a in read["args"].values()):
+            fail("E_FORMULA_PLACEMENT", "the first argument of where() is a read with an open argument")
+        callee = _callee(self.env, read["fn"])
+        if callee is None:
+            fail("E_FORMULA_UNRESOLVED", f"{read['fn']} has no binding")
+        if callee["code"]["lang"] != "stored":
+            fail("E_FORMULA_UNBOUNDED", f"the read of where(), {read['fn']}, is computed")
+        t = self.check(read, scope)
+        v = self.scalar(args[1], scope, "the value of where()")
+        if t.elem.kind == "blob":
+            fail("E_FORMULA_TYPE", "where() takes no blob")
+        if t.elem.integer:
+            self.expect_arg(v, "integer", None, "the value of where()")
+        else:
+            self.key_value(args[1], Key(t.elem.kind, self.known_unit(t.elem), False), scope, "where")
+        held = _static_classes(read, self.env)
+        if held is not None and args[1]["node"] != "str":  # a link is never equal to a plain string (16.5)
+            joinable("the value", Key("string", None, False, holds=tuple(held)),
+                     Key("string", None, False, holds=tuple(_static_classes(args[1], self.env) or ())), "where()")
+        return t
+
+    def known_unit(self, elem):
+        if elem.kind == "number" and elem.unit in (VARIES, None):
+            fail("E_FORMULA_UNIT_UNKNOWN", "where(): the unit of the values varies by member")
+        return elem.unit
 
     def b_over(self, node, scope, args, named):
         """15.13 'A slice at the keys of a list' (provisional): the read's cells at the keys of the lists, which are open
@@ -3945,8 +3982,26 @@ class Context:
         self.record(answer, fq)
         return answer.value
 
-    def read_slice(self, ref, narrow=None, combos=None):
-        """combos: the key tuples of the cells of a computed function, in place of its extent (over, 15.13)."""
+    def departure(self, fn_hash, cid, value):
+        """Provisional (15.13, 8.2): of a cell that does not have `value` as of A and had it as of an earlier time, the
+        version that first answered after the last one with it, as (tx, asof); None when it never had it. A version
+        answers from its asof on (its tx is not later), when no version of a later tx answers then."""
+        versions = [e[0] for e in self.world.by_hash.get(fn_hash, {}).get(cid, [])
+                    if e[0]["tx"] <= self.A and e[0]["asof"] <= self.A]
+        left = None
+        had = False
+        for t in sorted({r["asof"] for r in versions}):
+            now = max((r for r in versions if r["asof"] <= t), key=lambda r: (r["tx"], r["asof"]))
+            has = {"type": now.get("type"), "value": now.get("value")} == value
+            if had and not has:
+                left = (now["tx"], now["asof"])
+            had = has
+        return left
+
+    def read_slice(self, ref, narrow=None, combos=None, value=None, at=None):
+        """combos: the key tuples of the cells of a computed function, in place of its extent (over, 15.13). Provisional:
+        value, only the members with this typed scalar (where, 15.13); at, of a stored function only the cells at these
+        keys, (their names, their kinds, the keys), each of which must have one (over of a where)."""
         world = self.world
         descriptor, fn_hash, _ = self.rely(ref.fq, self.A)
         pattern = dict(ref.pattern)
@@ -3970,6 +4025,9 @@ class Context:
         keys = [n for n in canon.keys_in_order(pattern) if pattern[n][0] != "val"]
         kinds = [descriptor["signature"]["args"][n]["type"] for n in keys]
         members = []
+        if value is not None:
+            obj = {"cell": obj, "value": value}
+        found = set()
         if descriptor["code"]["lang"] == "stored":
             ns, _, fn = ref.fq.rpartition("/")
             for cid, versions in world.by_hash.get(fn_hash, {}).items():
@@ -3979,7 +4037,21 @@ class Context:
                 cell_args = cell["args"]
                 if not _matches(cell_args, pattern):
                     continue
+                if at is not None:
+                    here = _tuple_key(at[1], tuple(untyped(cell_args[n])[1] for n in at[0]))
+                    if here not in at[2]:
+                        continue
                 a = world.stored_answer(fn_hash, cid, self.A)
+                if value is not None:
+                    if a is not None and not a.withdrawn \
+                            and {"type": a.receipt["type"], "value": a.receipt["value"]} == value:
+                        world.receipts[a.hash] = a.text
+                        members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
+                        continue
+                    left = self.departure(fn_hash, cid, value)
+                    if left is not None:  # not a member any more: it counts for time as an input does (8.2)
+                        self.times.append(left)
+                    continue
                 if a is not None and a.withdrawn:
                     # spec-0.7.0 (R1): a withdrawn cell is not a member. 8.2 (coordinator decision): the withdrawal
                     # left a member out of this read, so it counts for time as an input does: its tx and asof
@@ -3990,6 +4062,10 @@ class Context:
                     continue
                 world.receipts[a.hash] = a.text
                 members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
+                if at is not None:
+                    found.add(here)
+            if at is not None and found != at[2]:
+                fail("E_FORMULA_ABSENT", "a key of the list has no member")
         else:
             for combo in self.enumerate(descriptor, pattern, keys, kinds) if combos is None else combos:
                 args = {}
@@ -4263,7 +4339,10 @@ class Context:
                     wanted[_tuple_key(kinds, key)] = key
         wanted = [wanted[k] for k in sorted(wanted)]
         descriptor, _, _ = self.rely(ref.fq, self.A)
-        if descriptor["code"]["lang"] == "stored":
+        stored = descriptor["code"]["lang"] == "stored"
+        if stored and all(a["node"] == "call" and a["fn"] == "where" for a in node["args"][1:]):
+            return self.read_slice(ref, at=(names, kinds, {_tuple_key(kinds, k) for k in wanted}))  # only these cells
+        if stored:
             whole = self.read_slice(ref)
             pos = [whole.keys.index(n) for n in names]
             at = {_tuple_key(kinds, k) for k in wanted}
@@ -4284,6 +4363,15 @@ class Context:
                 combos.append(tuple(cell[n] for n in keys))
         combos.sort(key=lambda c: _tuple_key([args[n]["type"] for n in keys], c))
         return self.read_slice(ref, combos=combos)
+
+    def f_where(self, node, scope):
+        """15.13 'The rows whose value is this' (provisional): the read's arguments, then the value, then the read.
+        Charged as a slice read of the members found."""
+        ref = self.eval(node["args"][0], scope)
+        descriptor, _, _ = self.rely(ref.fq, self.A)
+        ret = descriptor["signature"]["returns"]
+        kind = ret["type"] if isinstance(ret, dict) else ret
+        return self.read_slice(ref, value=typed(as_kind(self.eval(node["args"][1], scope), kind)))
 
     def f_recorded(self, node, scope):
         return self.f_via(node, scope, True)
