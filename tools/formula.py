@@ -16,6 +16,7 @@ An environment is {"name": <function being defined>, "signature": <its signature
 "functions": {<fully qualified name>: <descriptor>}, "aliases": {<alias>: <fully qualified name>}}.
 """
 
+import copy
 import datetime
 import hashlib
 import json
@@ -142,6 +143,7 @@ BUILTINS.update({
     "group": (("slice", "by", "aggregate"), (), False),  # provisional, the class layer (15.7, 15.13)
     "via": (("link", "target"), (), False),
     "recorded": (("link", "target"), (), False),  # provisional: whether via would find a member (15.13)
+    "over": ((), (), True),  # provisional: a slice at the keys of lists (15.13)
     "nearest": (("slice", "x"), ("bound", "along"), False),
     "within": (("slice", "x", "bound"), ("along",), False),
     "interpolate": (("slice", "x"), ("method", "bound", "along"), False),
@@ -214,6 +216,7 @@ TRANSCENDENTAL_FUEL = {"sqrt": 10, "exp": 50, "ln": 80, "sin": 50, "cos": 50, "a
 LIMIT_DEPTH = 256
 LIMIT_NODES = 65536
 LIMIT_SOURCE = 1048576
+ENUMERABLE = ("date", "number", "integer", "year", "month")  # a range over these needs no extent (15.13)
 LIMIT_ENUMERATION = 1048576
 MIN_INSTANT = "0001-01-01T00:00:00.000000Z"
 MAX_INSTANT = "9999-12-31T23:59:59.999999Z"
@@ -1004,16 +1007,77 @@ def resolve(tree, env):
     if k == "read":
         if tree[1] is not None and _class_of(env, tree[1]) is not None:
             fail("E_FORMULA_METHOD", f"{tree[1]} is a class: an object is not a value, call one of its methods")
-        return _resolve_read(tree, env)
+        return _listed(_resolve_read(tree, env), env)
     if k == "call":
         return _resolve_call(tree[1], tree[2], env)
     if k == "method":  # spec-0.5.0 (16.3)
-        return _resolve_method(tree, env)
+        return _listed(_resolve_method(tree, env), env)
     if k == "period":
         fail("E_FORMULA_RESERVED", f"{tree[1]} is a period key literal: an argument of a string key or parameter only")
     if k == "lambda":
         fail("E_FORMULA_PLACEMENT", "a lambda is only an argument of map or filter")
     raise AssertionError(tree)
+
+
+# 15.13 "Slices over a class's objects" (provisional, the class layer).
+def _listed(node, env):
+    """A read of the computed method N/m that no extent bounds along a class key, where N says how its objects are
+    listed (extent.from, 16.1), becomes over(N/m(...), N/x(...), ...). Any other node, and every read of a stored body,
+    is returned as it is."""
+    lists = _object_lists(node, env)
+    if lists is None:
+        return node
+    keys, names = lists
+    args = {k: a for k, a in node["args"].items() if k in keys}
+    return {"node": "call", "fn": "over", "named": {},
+            "args": [node] + [{"node": "read", "fn": fq, "args": copy.deepcopy(args)} for fq in names]}
+
+
+def _object_lists(node, env):
+    if env is None or env.get("evaluating") or env.get("stored_body") or node["node"] != "read" or "fn_hash" in node:
+        return None
+    fq = node["fn"]
+    if all(a["node"] not in ("open", "range") for a in node["args"].values()) or fq == env.get("name"):
+        return None
+    cname, _, m = fq.rpartition("/")
+    desc, callee = _class_of(env, cname), _callee(env, fq)
+    names = ((desc or {}).get("extent") or {}).get("from")
+    if not names or callee is None or callee["code"]["lang"] == "stored" \
+            or desc["methods"].get(m) != canon.function_hash(callee):
+        return None
+    keys, sig = desc["order"], callee["signature"]
+    if sig.get("order", [])[:len(keys)] != keys:
+        return None
+
+    def unbounded(k):
+        a, decl = node["args"][k], sig["args"][k]
+        if "extent" in decl or a["node"] not in ("open", "range"):
+            return False
+        return a["node"] == "open" or decl["type"] not in ENUMERABLE \
+            or decl["type"] == "number" and not all(_whole_or_unknown(a[e]) for e in ("lo", "hi"))
+    if not any(unbounded(k) for k in keys):
+        return None
+    lists = [_method_name(_classes(env), cname, desc, x, _held(env)) for x in names]
+    for x in lists:  # each a stored function of exactly the class keys (16.1), known here
+        d = _callee(env, x)
+        if d is None or d["code"]["lang"] != "stored" or d["signature"].get("order") != keys:
+            return None
+    return keys, lists
+
+
+def _whole_or_unknown(node):
+    while node["node"] == "op" and node["op"] == "neg":
+        node = node["args"][0]
+    return node["node"] != "num" or "." not in node["value"]
+
+
+def _unfilled(tree, env):
+    """The slice of an over, or the target of a via or recorded: a read as it is written, given no list."""
+    if tree[0] == "read" and (tree[1] is None or _class_of(env, tree[1]) is None):
+        return _resolve_read(tree, env)
+    if tree[0] == "method":
+        return _resolve_method(tree, env)
+    return _arg("over", None, tree, env)
 
 
 def _variable_name(word):
@@ -1445,7 +1509,7 @@ def _link_classes(node, env, lets=None):
     if node["node"] == "call":
         if node["fn"] == "via":
             return _link_classes(node["args"][1], env, lets)
-        if node["fn"] in ("filter", "last_by", "first_by"):
+        if node["fn"] in ("filter", "last_by", "first_by", "over"):
             return _link_classes(node["args"][0], env, lets)
     return None
 
@@ -1460,6 +1524,8 @@ def _hides_classes(node, env, lets):
     if k == "call":
         if node["fn"] in ("via", "recorded"):  # the target's value, not the link's
             return False
+        if node["fn"] == "over":  # nor its lists' values
+            return _hides_classes(node["args"][0], env, lets)
         subs = list(node["args"]) + list(node["named"].values())
     elif k == "op":
         subs = node["args"]
@@ -1527,12 +1593,16 @@ def _resolve_call(name, args, env):
         for _, a in args[1:]:
             out = {"node": "op", "op": name, "args": [out, _arg(name, None, a, env)]}
         return out
+    if name == "over" and len(args) < 2:
+        fail("E_FORMULA_ARITY", "over() takes two or more arguments")
     if variadic:
         if any(label is not None for label, _ in args):
             fail("E_FORMULA_ARG_UNKNOWN", f"{name}() takes no labels")
         if not args:
             fail("E_FORMULA_ARITY", f"{name}() takes one or more arguments")
-        return {"node": "call", "fn": name, "args": [_arg(name, None, a, env) for _, a in args], "named": {}}
+        resolved = [_unfilled(a, env) if name == "over" and i == 0 else _arg(name, None, a, env)
+                    for i, (_, a) in enumerate(args)]
+        return {"node": "call", "fn": name, "args": resolved, "named": {}}
     if name == "asof":
         if any(label is not None for label, _ in args):
             fail("E_FORMULA_ARG_UNKNOWN", "asof() takes no labels")
@@ -1552,7 +1622,7 @@ def _resolve_call(name, args, env):
                 fail("E_FORMULA_ARG_UNKNOWN", f"{name}() has no parameter {label}")
             if param in bound:
                 fail("E_FORMULA_ARG_DUPLICATE", f"{param} is given twice")
-        bound[param] = _arg(name, param, a, env)
+        bound[param] = _unfilled(a, env) if param == "target" else _arg(name, param, a, env)
     for param in required:
         if param not in bound:
             fail("E_FORMULA_ARITY", f"{name}() needs {param}")
@@ -2293,7 +2363,8 @@ class Checker:
             return self.unit_atom(a, scope)
         return bind
 
-    def check_read(self, node, scope):
+    def check_read(self, node, scope, bounded=True):
+        """bounded: the open arguments need an extent (15.13), which those of an over have from its lists."""
         if self.lambda_depth:
             fail("E_FORMULA_LAMBDA_READ", "no cell reads inside a lambda: join another slice instead")
         fq = node["fn"]
@@ -2314,8 +2385,9 @@ class Checker:
             self.ann[("argkind", id(node), name)] = want_kind  # spec-0.7.3: the evaluator types the value by it
             want_unit = decl_unit(decl["unit"], bind) if want_kind == "number" else None
             if a["node"] == "open":
-                if not stored and "extent" not in decl:
-                    fail("E_FORMULA_UNBOUNDED", f"{fq} declares no extent for {name}: bound it or declare one")
+                if bounded and not stored and "extent" not in decl:
+                    fail("E_FORMULA_UNBOUNDED", f"{fq} declares no extent for {name}: bound it, name the class's list of "
+                         "objects in its extent.from, or write over(read, list)")
                 count = _extent_size(decl)
                 enumeration = enumeration * count if count is not None else enumeration
             elif a["node"] == "range":
@@ -2325,7 +2397,7 @@ class Checker:
                     t = self.scalar(a[end], scope, "a range bound")
                     self.ann[id(a[end])] = t
                     self.expect_arg(t, want_kind, want_unit, f"{fq}({name}: [..])")
-                if not stored and "extent" not in decl and want_kind not in ("date", "number", "integer", "year", "month"):
+                if bounded and not stored and "extent" not in decl and want_kind not in ENUMERABLE:
                     fail("E_FORMULA_UNBOUNDED", f"a {want_kind} range over {fq} needs a declared extent")
                 if not stored:
                     count = _range_size(a, decl)
@@ -2345,7 +2417,7 @@ class Checker:
             else:
                 holds = tuple(decl.get("classes", ("",))) if self.defining and want_kind == "string" else ()
                 keys[name] = Key(want_kind, key_unit, decl["valid"], holds=holds)
-        if not stored and keys and literal_count and enumeration > LIMIT_ENUMERATION:
+        if bounded and not stored and keys and literal_count and enumeration > LIMIT_ENUMERATION:
             fail("E_FORMULA_UNBOUNDED", f"the slice over {fq} has more than {LIMIT_ENUMERATION} cells")
         returns = sig["returns"]
         if isinstance(returns, str):
@@ -2576,6 +2648,42 @@ class Checker:
         """15.13 'Whether a value is recorded' (provisional): via's rules, a boolean for each member of the link."""
         t = self.b_via(node, scope, args, named)
         return Ty("slice", elem=Ty("boolean"), keys=t.keys)
+
+    def b_over(self, node, scope, args, named):
+        """15.13 'A slice at the keys of a list' (provisional): the read's cells at the keys of the lists, which are open
+        or ranged arguments of it, the same in every list; its other open arguments follow the extents."""
+        read = args[0]
+        if read["node"] != "read" or "fn_hash" in read \
+                or not any(a["node"] in ("open", "range") for a in read["args"].values()):
+            fail("E_FORMULA_PLACEMENT", "the first argument of over() is a read with an open argument")
+        t = self.check_read(read, scope, bounded=False)
+        self.ann[id(read)] = t
+        listed = None
+        for a in args[1:]:
+            s = self.slice_arg(a, scope, "over()")
+            for k, key in s.keys.items():
+                have = t.keys.get(k)
+                if have is None or (have.kind, have.integer, have.unit) != (key.kind, key.integer, key.unit):
+                    fail("E_FORMULA_JOIN", f"over(): {k} of a list is not an open argument of the read of the same type "
+                         "and unit")
+                joinable(k, have, key, "over()")
+            if listed is not None and list(listed) != list(s.keys):
+                fail("E_FORMULA_JOIN", "over(): the lists have different open arguments")
+            listed = s.keys
+        callee = _callee(self.env, read["fn"])
+        if callee["code"]["lang"] != "stored":
+            cells = 1
+            for name in canon.keys_in_order(read["args"]):
+                a, decl = read["args"][name], callee["signature"]["args"][name]
+                if name in listed or a["node"] not in ("open", "range"):
+                    continue
+                if "extent" not in decl and (a["node"] == "open" or decl["type"] not in ENUMERABLE):
+                    fail("E_FORMULA_UNBOUNDED", f"{read['fn']} declares no extent for {name}, and no list gives it")
+                count = _extent_size(decl) if a["node"] == "open" else _range_size(a, decl)
+                cells *= 1 if count is None else count
+            if cells > LIMIT_ENUMERATION:
+                fail("E_FORMULA_UNBOUNDED", f"the slice over {read['fn']} has more than {LIMIT_ENUMERATION} cells")
+        return t
 
     def b_within(self, node, scope, args, named):
         s = self.slice_arg(args[0], scope, "within()")
@@ -3823,7 +3931,8 @@ class Context:
         self.record(answer, fq)
         return answer.value
 
-    def read_slice(self, ref, narrow=None):
+    def read_slice(self, ref, narrow=None, combos=None):
+        """combos: the key tuples of the cells of a computed function, in place of its extent (over, 15.13)."""
         world = self.world
         descriptor, fn_hash, _ = self.rely(ref.fq, self.A)
         pattern = dict(ref.pattern)
@@ -3868,7 +3977,7 @@ class Context:
                 world.receipts[a.hash] = a.text
                 members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
         else:
-            for combo in self.enumerate(descriptor, pattern, keys, kinds):
+            for combo in self.enumerate(descriptor, pattern, keys, kinds) if combos is None else combos:
                 args = {}
                 for n, p in pattern.items():
                     args[n] = typed(p[1]) if p[0] == "val" else None
@@ -4119,6 +4228,48 @@ class Context:
             groups.setdefault(_tuple_key(kinds, gk), (gk, []))[1].append(value)
         members = [(gk, aggregate(name, values)) for _, (gk, values) in sorted(groups.items(), key=lambda kv: kv[0])]
         return Mat(names, kinds, members, self.ty(node).elem)
+
+    def f_over(self, node, scope):
+        """15.13 'A slice at the keys of a list' (provisional). The lists first, of which only the keys are used; then
+        the read's own arguments; then its cells at those keys, times the values of its other open arguments, in key
+        order. Of a stored function the whole slice is read and the members are taken from it. A key without a member
+        is E_FORMULA_ABSENT. Charged as the lists and as a slice read."""
+        lists = [self.mat(self.eval(a, scope)) for a in node["args"][1:]]
+        ref = self.eval(node["args"][0], scope)
+        names, kinds = lists[0].keys, lists[0].kinds
+        wanted = {}
+        for m in lists:
+            if m.keys != names:
+                fail("E_FORMULA_JOIN", "over(): the lists have different open arguments")
+            for key, _ in m.members:
+                inside = all(ref.pattern[n][0] != "range" or not (compare("<", (k, v), ref.pattern[n][1])
+                                                                 or compare(">", (k, v), ref.pattern[n][2]))
+                             for n, k, v in zip(names, kinds, key))
+                if inside:
+                    wanted[_tuple_key(kinds, key)] = key
+        wanted = [wanted[k] for k in sorted(wanted)]
+        descriptor, _, _ = self.rely(ref.fq, self.A)
+        if descriptor["code"]["lang"] == "stored":
+            whole = self.read_slice(ref)
+            pos = [whole.keys.index(n) for n in names]
+            at = {_tuple_key(kinds, k) for k in wanted}
+            members = [(key, v) for key, v in whole.members if _tuple_key(kinds, tuple(key[i] for i in pos)) in at]
+            if len({_tuple_key(kinds, tuple(key[i] for i in pos)) for key, _ in members}) != len(at):
+                fail("E_FORMULA_ABSENT", "a key of the list has no member")
+            return Mat(whole.keys, whole.kinds, members, whole.elem)
+        keys = [n for n in canon.keys_in_order(ref.pattern) if ref.pattern[n][0] != "val"]
+        others = [n for n in keys if n not in names]
+        args = descriptor["signature"]["args"]
+        rest = self.enumerate(descriptor, ref.pattern, others, [args[n]["type"] for n in others])
+        if len(rest) * len(wanted) > LIMIT_ENUMERATION:
+            fail("E_FORMULA_UNBOUNDED", "the slice has more than 1,048,576 cells")
+        combos = []
+        for key in wanted:
+            for combo in rest:
+                cell = dict(zip(names, key)) | dict(zip(others, combo))
+                combos.append(tuple(cell[n] for n in keys))
+        combos.sort(key=lambda c: _tuple_key([args[n]["type"] for n in keys], c))
+        return self.read_slice(ref, combos=combos)
 
     def f_recorded(self, node, scope):
         return self.f_via(node, scope, True)

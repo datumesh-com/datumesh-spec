@@ -1883,11 +1883,14 @@ def shape_class(d, path="$"):
         if k in d and (not isinstance(d[k], list) or not d[k] or not all(isinstance(x, str) for x in d[k])):
             fail("E_SCHEMA", f"{k} is a non-empty array of strings", f"{path}.{k}")
     if "extent" in d:
-        _shape_object(d["extent"], (), ("exists", "keys"), f"{path}.extent")
+        _shape_object(d["extent"], (), ("exists", "from", "keys"), f"{path}.extent")
         if not d["extent"]:
-            fail("E_SCHEMA", "extent names exists, keys or both", f"{path}.extent")
-        for k in d["extent"]:
-            _shape_str(d["extent"], k, f"{path}.extent")
+            fail("E_SCHEMA", "extent names exists, keys or from", f"{path}.extent")
+        for k, x in d["extent"].items():
+            if k != "from":
+                _shape_str(d["extent"], k, f"{path}.extent")
+            elif not isinstance(x, list) or not x or not all(isinstance(m, str) for m in x):
+                fail("E_SCHEMA", "from is a non-empty array of method names", f"{path}.extent.from")
 
 
 def check_class(d, path="$"):
@@ -1955,7 +1958,18 @@ def check_class(d, path="$"):
         fail("E_CLASS_MEMBER", f"lookup names a method: {d['lookup']!r}", f"{path}.lookup")
     if "extent" in d:
         for k in sorted(d["extent"]):
-            check_hex(d["extent"][k], 64, f"{path}.extent.{k}")
+            if k != "from":
+                check_hex(d["extent"][k], 64, f"{path}.extent.{k}")
+        if "from" in d["extent"]:  # provisional, the class layer (16.1)
+            names, p = d["extent"]["from"], f"{path}.extent.from"
+            for m in names:
+                check_name(m, p)
+            check_set(names, p)
+            if "keys" in d["extent"]:
+                fail("E_CLASS_MEMBER", "from and keys are two lists of the same objects", p)
+            for m in names:  # a class with a parent may name an inherited method: define looks at the flattened ones
+                if "parent" not in d and m not in d["methods"]:
+                    fail("E_CLASS_MEMBER", f"from names a method of the class: {m!r}", p)
     if "implements" in d:
         check_set(d["implements"], f"{path}.implements")
         for h in d["implements"]:
@@ -2063,7 +2077,14 @@ def define_class(name, desc, env):
         if m.startswith("by_") and m[3:] in flat.get("inverse", []) \
                 and not (isinstance(ret, dict) and ret.get("classes") == [name]):
             fail("E_CLASS_METHOD", f"{m} returns a key of this class", p)
-    for k in sorted(flat.get("extent", {})):
+    for m in flat.get("extent", {}).get("from", []):  # provisional, the class layer (16.1)
+        fd = functions.get(flat["methods"].get(m, ""))
+        if fd is None or m == flat.get("lookup") or fd["code"]["lang"] != "stored" \
+                or fd["signature"].get("order") != order \
+                or not all(_key_matches(keys[k], fd["signature"]["args"][k], rule=True) for k in order):
+            fail("E_CLASS_MEMBER", f"extent.from: {m} is a stored method that takes exactly the class keys",
+                 "$.extent.from")
+    for k in sorted(set(flat.get("extent", {})) - {"from"}):
         fd = functions.get(flat["extent"][k])
         if fd is None or fd["signature"].get("order") != order or set(fd["signature"]["args"]) != set(order) \
                 or fd["signature"]["returns"] != "boolean":
