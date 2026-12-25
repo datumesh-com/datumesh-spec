@@ -5,7 +5,7 @@
 The outputs (ASTs, bodies, hashes, lineages, fuel) are what tools/formula.py, tools/canon.py and tools/subclass.py
 give. Every figure and every code is also stated here by hand, from the text, and the build fails when the two differ.
 
-    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,describe,receipt,invalid}/layer-*
+    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,describe,receipt,whatif-cells,invalid}/*layer-*
     python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
@@ -562,6 +562,52 @@ nolist = books()
 nolist.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"])
 body("over-class-without-list", "The class names no list, so the read has no ids.", nolist, f"sum({GROSS})",
      error="E_FORMULA_UNBOUNDED")
+
+# ---------------------------------------------------------------------------
+# 5.9: several cells under one set of overrides (provisional): a batch's items (5.7), each with its request.
+
+sys.path.append(str(HERE.parent / "crosscheck"))
+import gen_vectors as gv  # noqa: E402  (the fixtures and keys; its main() is not run)
+import generate_060 as g60  # noqa: E402  (the scenario fixtures; its vectors are built in memory, never written)
+
+FX = 'rates.example.org/fx_rate(base: "EUR", quote: "USD", date: 2024-03-15)'
+CONVERT = 'calc.example.net/convert(amount: 100, base: "EUR", quote: "USD", date: 2024-03-15)'
+CELLS = [(CONVERT, g60.CONVERT_CELL, "120"), (FX, g60.FX_CELL, "1.2")]
+ASKED = [{"cell_id": canon.cell_id(cell), "request": said} for said, cell, _ in CELLS]
+FAULT = {"envelope": {"fault": "E_FORMULA_DIV_ZERO", "outcome": "not_covered"}, "request": CONVERT, "status": 404}
+
+
+def items(**asof):
+    return [{"envelope": g60.scenario(cell, value, g60.OV_TWO, **asof), "request": said, "status": 200}
+            for said, cell, value in CELLS]
+
+
+def cells(name, why, body, error=None, status=200, asof=gv.ASOF, **out):
+    out = dict(out) if asof is None else dict(out, asof=asof)
+    add(("invalid/layer-whatif-cells-" if error else "whatif-cells/layer-") + name, "whatif-cells", why, error,
+        input=json.dumps(body, indent=2), status=status, keys=gv.ALL_KEYS, cells=ASKED, overrides=g60.OV_TWO, **out)
+
+
+SCENARIO = {"outcome": "scenario"}
+OK2 = items()
+cells("two", "Two cells under one set of overrides, read as of one instant: an item for each in request order, with the text of "
+      "its request.", OK2, results=[SCENARIO, SCENARIO])
+cells("one-fault", "One's fault is its own; the other answers.", [FAULT, OK2[1]],
+      results=[{"outcome": "not_covered"}, SCENARIO])
+cells("another-cell", "An item whose envelope answers another cell fails in its place.",
+      [dict(OK2[0], envelope=OK2[1]["envelope"]), OK2[1]], results=[{"error": "E_ENVELOPE"}, SCENARIO])
+cells("a-fact", "A fact never answers a what-if: the item fails.", [dict(OK2[0], envelope=gv.B_OK[0]["envelope"]), OK2[1]],
+      results=[{"error": "E_ENVELOPE"}, SCENARIO])
+cells("refused", "An override that cannot be read refuses them all: one envelope.",
+      {"error": "E_SLICE_MEMBER", "outcome": "bad_request"}, status=400, outcome="bad_request")
+cells("no-request", "An item without the text of its request.", [{k: v for k, v in OK2[0].items() if k != "request"}, OK2[1]],
+      "E_ENVELOPE")
+cells("other-order", "Items in another order than the requests.", OK2[::-1], "E_ENVELOPE")
+cells("short", "An item for one of two requests.", OK2[:1], "E_ENVELOPE")
+cells("now", "No asof was sent: both say the same instant, the mesh's now.", OK2, asof=None,
+      results=[SCENARIO, SCENARIO])
+cells("two-instants", "No asof was sent, and the two say different instants.",
+      [OK2[0], items(asof="2024-03-16T09:00:01.000000Z")[1]], "E_ENVELOPE", asof=None)
 
 
 def main():

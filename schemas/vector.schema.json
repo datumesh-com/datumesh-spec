@@ -36,6 +36,7 @@
         "mesh",
         "call",
         "batch",
+        "whatif-cells",
         "licence",
         "entitlement",
         "define",
@@ -619,6 +620,26 @@
         "$ref": "#/properties/request"
       },
       "description": "spec-0.4.2, batch vectors: one request description per item, in order."
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "cell_id",
+          "request"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cell_id": {
+            "$ref": "defs.schema.json#/$defs/hex64"
+          },
+          "request": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Provisional (5.9), whatif-cells vectors: the cells of the request in order, each its text as sent and its id."
     },
     "licences": {
       "type": "array",

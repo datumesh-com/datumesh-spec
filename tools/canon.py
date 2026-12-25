@@ -3631,6 +3631,13 @@ def check_batch(status, body, keyenv, requests):
         path = f"$[{i}]"
         if not isinstance(item, dict) or set(item) != {"envelope", "status"}:
             fail("E_ENVELOPE", "an item is {envelope, status}", path)
+    return {"results": _check_items(batch, keyenv, requests)}
+
+
+def _check_items(batch, keyenv, requests):
+    """The items of a 200 batch: every status first, then each item's envelope against its request."""
+    for i, item in enumerate(batch):
+        path = f"$[{i}]"
         st = item["status"]
         if not isinstance(st, JsonInteger) or not _INTEGER.fullmatch(st.text) or not 100 <= int(st.text) <= 599:
             fail("E_ENVELOPE", "an item's status is an HTTP status code, an integer", f"{path}.status")
@@ -3641,6 +3648,30 @@ def check_batch(status, body, keyenv, requests):
             results.append({k: got[k] for k in ("outcome", "receipt_hash", "trust") if k in got})
         except DatumeshError as e:
             results.append({"error": e.code})
+    return results
+
+
+def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
+    """The answer to a whatif request of several cells (5.9, provisional): 200 with a JSON array, one item per cell in
+    request order, each {"envelope", "request", "status"}, its request the text sent; or a refusal of them all, one
+    envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
+    (check_batch), every request having the same overrides and asof; the scenarios state one asof."""
+    requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **({} if asof is None else {"asof": asof}))
+                for c in cells]
+    if status != 200:
+        return check_batch(status, body, keyenv, requests)
+    items = parse_json(body, keep_integer_text=True)
+    if not isinstance(items, list) or len(items) != len(cells):
+        fail("E_ENVELOPE", "the answer is an array with one item per cell", "$")
+    for i, (item, cell) in enumerate(zip(items, cells)):
+        if not isinstance(item, dict) or set(item) != {"envelope", "request", "status"}:
+            fail("E_ENVELOPE", "an item is {envelope, request, status}", f"$[{i}]")
+        if item["request"] != cell["request"]:
+            fail("E_ENVELOPE", "an item's request is the text sent, in request order", f"$[{i}].request")
+    results = _check_items(items, keyenv, requests)
+    said = {item["envelope"]["scenario"]["asof"] for item, r in zip(items, results) if r.get("outcome") == "scenario"}
+    if len(said) > 1:
+        fail("E_ENVELOPE", "the cells of one request are read as of one instant", "$")
     return {"results": results}
 
 
@@ -4320,6 +4351,9 @@ def run_vector(vec):
             return {"unit": resolved_unit(obj["descriptor"], obj["cell"])}
         if kind == "envelope":
             return check_envelope(vec["status"], vector_input(vec), vec["keys"], vec["request"])
+        if kind == "whatif-cells":
+            return check_whatif_cells(vec["status"], vector_input(vec), vec["keys"], vec["cells"], vec["overrides"],
+                                      vec.get("asof"))
         if kind == "batch":
             return check_batch(vec["status"], vector_input(vec), vec["keys"], vec["requests"])
         if kind == "call":
