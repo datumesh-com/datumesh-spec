@@ -238,8 +238,9 @@ define("final-opens-both", "The final parent opens b and all that reads it.",
                "d": '@p/b(x: "k") + @s/b(x: x)'}, rebuilt={"a": "p/a", "c": "p/c", "d": "p/d"})
 
 
-# 16.3, methods that read themselves: rebuilt (the example of the text, in figures), and refused under super.
+# 16.3, methods that read themselves, rebuilt and under super: the example of the text, in figures.
 AD = [("account", S), ("day", D)]
+MOVES = ("100", "50", "-20", "30", "40")
 
 
 def accounts():
@@ -247,8 +248,8 @@ def accounts():
     b.formula("p/balance", "if day <= 2026-01-01 then @p/moves(account: account, day: day) else "
               "@p/balance(account: account, day: day - 1 d) + @p/moves(account: account, day: day)", AD)
     b.cls("p", [("account", SK)], ["balance", "moves"])
-    for d, v in (("2026-01-01", "10"), ("2026-01-02", "20"), ("2026-01-03", "30")):
-        b.put("p/moves", num(v), account=text("k"), day=day(d))
+    for i, v in enumerate(MOVES, 1):
+        b.put("p/moves", num(v), account=text("k"), day=day(f"2026-01-0{i}"))
     return b
 
 
@@ -257,28 +258,67 @@ def balance_of(c, moves):
             f"@{c}(account: account, day: day - 1 d) + @{moves}/moves(account: account, day: day)")
 
 
-PM = h(accounts().fn[f"{H}/p/moves"])
-define("super-reads-itself", "S's balance reads super.balance, and the parent's reads itself: which balance that read is of is not "
-       "settled, so it is refused, for now.", accounts(), "s",
-       {"moves": ("super.moves(day) + 100", AD), "balance": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
-define("super-reads-itself-alone", "The same with nothing else overridden.", accounts(), "s",
-       {"balance": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
-define("super-reads-itself-new-method", "The same in a new method of S.", accounts(), "s",
-       {"next": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
+def days(name, b, fn, figures, first=1):
+    """One vector for each day's figure, from the day `first`."""
+    for i, v in enumerate(figures, first):
+        cell(f"{name}-{i}", f"{fn} on {i} January is {v}.", b, fn, num(str(v)),
+             {"account": text("k"), "day": day(f"2026-01-0{i}")})
+
+
+PM, PB = h(accounts().fn[f"{H}/p/moves"]), h(accounts().fn[f"{H}/p/balance"])
+TEN = {"balance": ("super.balance(day) + 10", AD)}
+b = define("super-reads-itself", "The parent's balance reads itself at the day before; S/super_balance reads S/balance there, as in "
+           "C++. A circle of methods whose argument changes.", accounts(), "s", TEN,
+           bodies={"balance": "@s/super_balance(account: account, day: day) + 10",
+                   "super_balance": balance_of("s/balance", "p")}, rebuilt={"super_balance": "p/balance"})
+days("super-reads-itself-p", b, "p/balance", (100, 150, 130, 160, 200))
+days("super-reads-itself-super", b, "s/super_balance", (100, 160, 150, 190, 240))
+days("super-reads-itself-s", b, "s/balance", (110, 170, 160, 200, 250))
+b = define("super-reads-itself-three-levels", "T under S under P, each with super.balance: every step adds 10 and 1.", b, "t",
+           {"balance": ("super.balance(day) + 1", AD)}, parent="s",
+           bodies={"balance": "@t/super_balance(account: account, day: day) + 1",
+                   "super_balance": "@t/super_super_balance(account: account, day: day) + 10",
+                   "super_super_balance": balance_of("t/balance", "p")},
+           rebuilt={"super_balance": "s/balance", "super_super_balance": "p/balance"})
+days("super-reads-itself-three-levels", b, "t/balance", (255,), 5)
+b = define("super-reads-itself-and-more", "moves is overridden too: 200, 150, 80, 130, 140, and 10 at every step.", accounts(), "s",
+           dict(TEN, moves=("super.moves(day) + 100", AD)),
+           bodies={"moves": f"@p/moves@{PM}(account: account, day: day) + 100",
+                   "balance": "@s/super_balance(account: account, day: day) + 10",
+                   "super_balance": balance_of("s/balance", "s")}, rebuilt={"super_balance": "p/balance"})
+days("super-reads-itself-and-more", b, "s/balance", (750,), 5)
+b = define("super-at-another-day", "super.balance of the day before: S/super_balance at that day.", accounts(), "s",
+           dict(TEN, before=("super.balance(day - 1 d)", AD)),
+           bodies={"before": "@s/super_balance(account: account, day: day - 1 d)",
+                   "balance": "@s/super_balance(account: account, day: day) + 10",
+                   "super_balance": balance_of("s/balance", "p")}, rebuilt={"super_balance": "p/balance"})
+days("super-at-another-day", b, "s/before", (190,), 5)
+b = define("super-in-a-new-method", "S leaves balance as it is: super.balance is the parent's cell, by its hash.", accounts(), "s",
+           {"next": ("super.balance(day) + 1", AD)}, bodies={"next": f"@p/balance@{PB}(account: account, day: day) + 1"},
+           rebuilt={})
+days("super-in-a-new-method", b, "s/next", (201,), 5)
 b = accounts()
 b.stored("p/part", AD).formula("p/total", "@p/part(account: account, day: day)", AD)
 b.formula("p/part", "if day <= 2026-01-01 then @p/moves(account: account, day: day) else @p/total(account: account, day: day - 1 d)", AD)
 b.cls("p", [("account", SK)], ["moves", "part", "total"])
-define("super-comes-back", "total reads part, and part reads total at the day before: total comes back to itself.", b, "s",
-       {"total": ("super.total(day) + 1", AD)}, error="E_CLASS_METHOD")
+b = define("super-comes-back", "total reads part, and part reads total at the day before: both follow S.", b, "s",
+           {"total": ("super.total(day) + 1", AD)},
+           bodies={"total": "@s/super_total(account: account, day: day) + 1", "super_total": "@s/part(account: account, day: day)",
+                   "part": "if day <= 2026-01-01 then @p/moves(account: account, day: day) else "
+                           "@s/total(account: account, day: day - 1 d)"},
+           rebuilt={"super_total": "p/total", "part": "p/part"})
+days("super-comes-back", b, "s/total", (101, 102, 103))
 b = define("rebuilt-reads-itself", "moves is overridden: balance, rebuilt, reads itself as S/balance.", accounts(), "s",
            {"moves": ("super.moves(day) + 100", AD)},
            bodies={"moves": f"@p/moves@{PM}(account: account, day: day) + 100", "balance": balance_of("s/balance", "s")},
            rebuilt={"balance": "p/balance"})
-for fn, figures in (("p/balance", (10, 30, 60)), ("s/balance", (110, 230, 360))):
-    for i, v in enumerate(figures, 1):
-        cell(f"rebuilt-reads-itself-{fn[0]}-{i}", f"{fn} on {i} January is {v}.", b, fn, num(str(v)),
-             {"account": text("k"), "day": day(f"2026-01-0{i}")})
+days("rebuilt-reads-itself", b, "s/balance", (200, 350, 430, 560, 700))
+b = define("circle-that-changes", "up reads down a day later, and down reads up a day earlier: accepted, since the day changes.",
+           accounts(), "s", {"up": ("this.down(day + 1 d)", AD), "down": ("this.up(day - 1 d)", AD)},
+           bodies={"up": "@s/down(account: account, day: day + 1 d)", "down": "@s/up(account: account, day: day - 1 d)"},
+           rebuilt={})
+cell("circle-that-changes", "It comes back to the same cell: a cycle, found when it is evaluated.", b, "s/up", None,
+     {"account": text("k"), "day": day("2026-01-03")}, error="E_FORMULA_CYCLE")
 
 # ---------------------------------------------------------------------------
 # 7: the view mark.

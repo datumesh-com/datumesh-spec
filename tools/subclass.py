@@ -92,7 +92,7 @@ class Define:
 
     def body(self, n, m):
         """(signature, AST, [(read, target)]) of the nth ancestor's m as the parent sees it, or None when it is no
-        formula. A target is ("itself",), ("this", method) or ("super", ancestor, method)."""
+        formula. A target is ("this", method), itself too, or ("super", ancestor, method)."""
         made = [(i, seen_as(n - i - 1, m)) for i in range(n) if self.method(i, seen_as(n - i - 1, m))]
         at, called = made[0] if made else (self.top(n, m, True), m)
         d = self.by_hash.get(self.method(at, called))
@@ -105,8 +105,8 @@ class Define:
         mine = [] if self.is_lookup(n, m) else self.keys(n, m)
         out = []
         for r in reads(ast):
-            t = ("itself",) if r["fn"] == fq and "fn_hash" not in r else self.target(r, at)
-            keys = mine if t == ("itself",) else t and self.keys(at if t[0] == "this" else t[1], t[-1])
+            t = self.target(r, at)
+            keys = t and self.keys(at if t[0] == "this" else t[1], t[-1])
             if t is not None and set(keys) <= set(mine) and own_object(r, keys):
                 out.append((r, t))
         return d["signature"], ast, out
@@ -137,23 +137,6 @@ class Define:
             if self.method(n, m) == r["fn_hash"]:
                 return ("super", n, m)
         return None
-
-    def check_settled(self, m, n, a):
-        """super.a() of a parent's a that comes back to itself on its own object: refused for now (16.3)."""
-        todo, seen = [(n, a)], set()
-        while todo:
-            at = todo.pop()
-            if at in seen:
-                continue
-            seen.add(at)
-            b = self.body(*at) if self.method(*at) in self.by_hash else None
-            for _, t in b[2] if b else []:
-                to = at if t[0] == "itself" else (0, t[1]) if t[0] == "this" else t[1:]
-                if to == (n, a):
-                    fail("E_CLASS_METHOD", f"{m} reads super.{a}, and the parent's {a} reads itself: whether that read "
-                         "is of the parent's method or of this class's is not settled (16.3)", m)
-                if to[0] > 0 or to[1] not in self.own:
-                    todo.append(to)
 
     # What the overrides reach.
     def replaced(self, t):
@@ -186,14 +169,14 @@ class Define:
     def rebuilt(self):
         return sorted(m for n, m in self.reached if n == 0 and m not in self.own)
 
-    def as_seen(self, m, ast, targets):
-        """The AST as the method m of this class: the reads replaced, and those of itself, are of this class's."""
+    def as_seen(self, ast, targets):
+        """The AST as this class sees it: the reads replaced are of this class's methods."""
         old = [(dict(r), r) for r, _ in targets]
         for r, t in targets:
-            if t == ("itself",) or self.replaced(t):
+            if self.replaced(t):
                 if t[0] == "this" and self.read_as(0, t[1]) is None:
                     canon.fail("E_CLASS_PARENT", f"no class name is bound to the class that defines {t[1]}", "$.parent")
-                r["fn"] = f"{self.name}/" + (m if t == ("itself",) else t[1] if t[0] == "this" else seen_as(*t[1:]))
+                r["fn"] = f"{self.name}/" + (t[1] if t[0] == "this" else seen_as(*t[1:]))
                 r.pop("fn_hash", None)
         text = F.print_ast(ast)
         for was, r in old:  # the AST is the ancestor's: left as it was
@@ -265,14 +248,12 @@ class Define:
                     self.name + "/") else None
                 if t is not None and set(self.keys(*t[1:])) <= set(order) and own_object(r, self.keys(*t[1:])):
                     targets.append((r, t))
-            for _, t in targets:
-                self.check_settled(m, *t[1:])
             hit = [(r, t) for r, t in targets if self.replaced(t)]
             if m in self.given and any("fn_hash" in r for r, _ in hit):
                 fail("E_CLASS_METHOD", f"{m}, given by its hash, reads super as the parent has it (16.3)", m)
             wanted += [t[1:] for _, t in hit]
             if m in made and hit:
-                rewrite[m] = self.as_seen(m, ast, targets)
+                rewrite[m] = self.as_seen(ast, targets)
         for m in self.rebuilt():
             wanted += [t[1:] for _, t in self.bodies[(0, m)][2] if t[0] == "super" and self.replaced(t)]
         copies = set()
@@ -287,7 +268,7 @@ class Define:
         rebuilt_from = {}
         for m, at in [(m, (0, m)) for m in self.rebuilt()] + [(seen_as(*at), at) for at in sorted(copies)]:
             sig, ast, targets = self.bodies[at]
-            made[m] = self.compile(m, self.as_seen(m, ast, targets), sig, sigs, True)
+            made[m] = self.compile(m, self.as_seen(ast, targets), sig, sigs, True)
             if self.read_as(*at) is None:
                 canon.fail("E_CLASS_PARENT", f"no class name is bound to the class that defines {at[1]}", "$.parent")
             rebuilt_from[m] = self.read_as(*at)
@@ -295,7 +276,7 @@ class Define:
         for m in sorted(self.own & set(made)):
             if (0, m) in self.reached and self.read_as(0, m) is not None:
                 sig, ast, targets = self.bodies[(0, m)]
-                if made[m]["code"]["body"].strip() == self.as_seen(m, ast, targets).strip() and made[m]["signature"] == sig:
+                if made[m]["code"]["body"].strip() == self.as_seen(ast, targets).strip() and made[m]["signature"] == sig:
                     rebuilt_from[m] = self.read_as(0, m)
         self.check_circles(made)
         flat = self.define(made)
@@ -309,21 +290,25 @@ class Define:
             fail("E_CLASS_FINAL", f"{hit[0]} reads an overridden method and the final parent does not open it", hit[0])
 
     def check_circles(self, made):
-        """A method that reads itself is no circle (16.3)."""
-        after = {m: {i.rpartition("/")[2] for i in d["inputs"] if i.rpartition("/")[0] == self.name} - {m}
-                 for m, d in made.items()}
-        for m, h in self.given.items():
-            if m in self.own and h in self.by_hash:
-                after[m] = {i.rpartition("/")[2] for i in self.by_hash[h]["inputs"] if i.rpartition("/")[0] == self.name} - {m}
-        left = dict(after)
+        """Methods that read each other in a circle in which every read leaves every argument unchanged (16.3). With an
+        argument changed on the way a circle may end; a method that reads itself is judged where it is written."""
+        bodies = dict({m: self.by_hash[h] for m, h in self.given.items() if m in self.own and h in self.by_hash}, **made)
+        known = {f"{self.name}/{m}": d for m, d in bodies.items()}
+        after = {}
+        for m, d in bodies.items():
+            after[m] = set()
+            for r in reads(self.stored_ast(d, f"{self.name}/{m}", known)) if d["code"]["lang"] == "formula" else ():
+                cls, _, to = r["fn"].rpartition("/")
+                if cls == self.name and to != m and "fn_hash" not in r and own_object(r, r["args"]):
+                    after[m].add(to)
         while True:
-            free = [m for m in left if not left[m] & set(left)]
+            free = [m for m in after if not after[m] & set(after)]
             if not free:
                 break
             for m in free:
-                del left[m]
-        if set(left) & set(made):
-            fail("E_CLASS_METHOD", f"the methods {sorted(left)} read each other in a circle (16.3)", sorted(left)[0])
+                del after[m]
+        if set(after) & set(made):
+            fail("E_CLASS_METHOD", f"the methods {sorted(after)} read each other in a circle (16.3)", sorted(after)[0])
 
     def define(self, made):
         source = dict(self.source, methods=dict(self.given, **{m: canon.function_hash(d) for m, d in made.items()}))
