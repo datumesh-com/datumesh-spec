@@ -196,6 +196,9 @@ class Coverage(unittest.TestCase):
         import gen_vectors_class_layer  # the class layer (provisional): tools/gen_vectors_class_layer.py
 
         produced.update({v["id"]: v for v in gen_vectors_class_layer.VECTORS})
+        import gen_vectors_stop_word  # the word that stops (15.12, provisional): tools/gen_vectors_stop_word.py
+
+        produced.update({v["id"]: v for v in gen_vectors_stop_word.VECTORS})
         on_disk = {v["id"]: {k: x for k, x in v.items() if k != "_file"} for v in VECTORS}
         # spec-0.7.3: decimal/sample-* are written by tools/gen_vectors_x_sample.py from the full decimal set, a release
         # asset outside the repository; tests/test_spec_0_7_2_x.py rebuilds them when the asset is at hand.
