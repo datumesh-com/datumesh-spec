@@ -806,6 +806,8 @@ Example (`vectors/receipt/stored-number.json`):
 }
 ```
 
+**A value is of its function's type** (provisional, the class layer). A mesh MUST NOT record, import or serve as its own a stored value whose `type` is not the declared return type of the function in its cell: it refuses it with `E_RETURN_TYPE`, the code step 7.4 of 10.1 gives, naming the cell, the declared type and the one given. Where the return declares `classes`, the value is the key encoding (16.5) of an object of one of them, by its text and its class's name; anything else is refused with `E_KEY_ENCODING`. That the object exists is not checked. An evaluator that meets a stored value of another type than its function declares, recorded before this rule or received from elsewhere, does not evaluate with it: the evaluation fails with `E_RETURN_TYPE`, and never compares, orders or adds it. Values of two types are never equal.
+
 ### 8.2 Time
 
 - `tx <= asof <= issued` always holds (`E_TIME_ORDER`). Since `spec-0.6.0`, with a `source`, `retrieved` is at or before `issued`: `retrieved <= issued` (`E_TIME_ORDER`).
