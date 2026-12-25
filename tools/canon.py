@@ -794,7 +794,9 @@ def shape_signature(sig, path):
         fail("E_SCHEMA", "expected an object", f"{path}.args")
     for name, decl in sig["args"].items():
         p = f"{path}.args.{name}"
-        _shape_object(decl, ("type", "valid"), ("classes", "default", "extent", "key_normalisation", "unit"), p)
+        _shape_object(decl, ("type", "valid"), ("classes", "default", "extent", "key_normalisation", "unit", "view"), p)
+        if "view" in decl and decl["view"] is not True:  # provisional, the class layer (7)
+            fail("E_SCHEMA", "the only value of view is true", f"{p}.view")
         _shape_str(decl, "type", p)
         # spec-0.5.0 (Q6 b): a rule of 16.4 other than none; absent means none, so "none" is not written
         if "key_normalisation" in decl and decl["key_normalisation"] not in KEY_NORMALISATIONS[1:]:
@@ -2013,13 +2015,18 @@ def define_class(name, desc, env):
     """Define a class (16.2): check it, flatten it onto its parent, check its methods. Returns the
     flattened descriptor, whose hash is the class hash.
 
-    env: {"functions": [descriptors], "classes": [flattened class descriptors], "definer": namespace?}."""
+    env: {"functions": [descriptors], "classes": [flattened class descriptors], "definer": namespace?, "generated":
+    [the super_ methods define made for the class]?}."""
     check_function_name(name, "$.name")
     definer = env.get("definer")
     ns = name.rpartition("/")[0]
     if definer is not None and not (ns == definer or ns.startswith(definer + "/")):
         fail("E_CLASS_OWNER", f"{definer} cannot define a class under {ns}", "$.name")
     check_class(desc)
+    for m in keys_in_order(desc["methods"]):  # provisional, the class layer (16.3)
+        if m.startswith("super_") and m not in env.get("generated", []):
+            fail("E_CLASS_MEMBER", f"{m}: names beginning with super_ are reserved for the methods define makes",
+                 f"$.methods.{m}")
     functions = {function_hash(f): f for f in env.get("functions", [])}
     classes = {class_hash(c): c for c in env.get("classes", [])}
     flat = copy_json(desc)
@@ -2034,7 +2041,9 @@ def define_class(name, desc, env):
                      f"$.keys.{k}")
         flat["keys"] = dict(parent["keys"], **desc["keys"])
         flat["order"] = parent["order"] + desc["order"]
-        flat["methods"] = dict(parent["methods"], **desc["methods"])
+        # A subclass does not inherit the parent's super_ methods (16.3, the class layer).
+        inherited = {m: h for m, h in parent["methods"].items() if not m.startswith("super_")}
+        flat["methods"] = dict(inherited, **desc["methods"])
         implements = set(parent.get("implements", [])) | set(desc.get("implements", []))
         if implements:
             flat["implements"] = sorted(implements, key=_utf16_key)
@@ -4338,6 +4347,9 @@ def run_vector(vec):
         if kind in ("formula", "formula-eval", "excel"):
             import formula  # the dialect's reference implementation (SPEC 15)
             return formula.run_vector(vec)
+        if kind == "subclass":  # provisional, the class layer (16.3)
+            import subclass  # the reference for late binding and super
+            return subclass.run_vector(vec)
         if kind in FILES_KINDS:  # spec-0.7.1 (S7, S8): a host of plain files (9.10); E_KEY_NOT_HELD (5.6)
             import files  # the reference checker of 9.10
             if kind == "files":
@@ -4388,7 +4400,8 @@ OUTPUT_FIELDS = ("canonical", "sha256", "object", "uri", "https", "key_id", "key
                  "bindings", "endpoints",
                  "declarations", "licence", "reason", "entitled",  # spec-0.4.3
                  "decoded", "resolved", "flattened", "class_hash", "object_id",  # spec-0.5.0
-                 "files", "binding", "picked")  # spec-0.7.1
+                 "files", "binding", "picked",  # spec-0.7.1
+                 "methods", "rebuilt_from")  # the class layer
 
 
 def check_vector(vec):

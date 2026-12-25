@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Vectors of the class layer (provisional; SPEC.md 7, 15.13, 16.1 to 16.3), by the reference tools.
+
+The outputs (ASTs, bodies, hashes, lineages, fuel) are what tools/formula.py, tools/canon.py and tools/subclass.py
+give. Every figure and every code is also stated here by hand, from the text, and the build fails when the two differ.
+
+    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,invalid}/layer-*
+    python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
+
+A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
+{"formula", "signature"}), `name` its name, `env` what the definer knows; `methods` are the functions define makes,
+`rebuilt_from` the parent's method of each it did not write (16.3, 16.8), `flattened` and `class_hash` as in a `class` vector.
+"""
+
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))
+import canon  # noqa: E402
+import formula as F  # noqa: E402
+import subclass  # noqa: E402
+
+OUT = HERE.parent / "vectors"
+VECTORS = []
+H = "books.example.org"
+T0, TX, AS = "2026-01-01T00:00:00.000000Z", "2026-02-01T00:00:00.000000Z", "2026-06-01T00:00:00.000000Z"
+ONE = {"type": "number", "unit": "1"}
+COUNT = {"type": "number", "unit": "count"}
+S, N, D = {"type": "string", "valid": False}, dict(ONE, valid=False), {"type": "date", "valid": False}
+VIEW = dict(D, view=True)
+SK = {"key_normalisation": "none", "type": "string"}
+STEWARD = {"namespace": H, "process": f"https://{H}/classes/change"}
+h = canon.function_hash
+
+
+def of(*classes):
+    return {"type": "string", "classes": [f"{H}/{c}" for c in classes], "valid": False}
+
+
+def back(*classes):
+    return {"type": "string", "classes": [f"{H}/{c}" for c in classes]}
+
+
+def sig(args, ret=ONE):
+    return {"args": dict(args), "order": [a for a, _ in args], "returns": ret}
+
+
+def text(v):
+    return {"type": "string", "value": v}
+
+
+def day(v):
+    return {"type": "date", "value": v}
+
+
+def num(v):
+    return {"type": "number", "value": v}
+
+
+class Books:
+    """Functions, classes and recorded values, by short names (all under one host)."""
+
+    def __init__(self):
+        self.fn, self.cl, self.rc = {}, {}, []
+
+    def full(self, source):
+        """@name in a source is a name of this host (a@<hash> is a pin)."""
+        return re.sub(r"(?<![a-z0-9_])@", f"{H}/", source)
+
+    def stored(self, name, args, ret=ONE):
+        self.fn[f"{H}/{name}"] = {"code": {"body": "", "lang": "stored"}, "inputs": [], "signature": sig(args, ret)}
+        return self
+
+    def env(self, name, s, **more):
+        return dict({"name": f"{H}/{name}", "signature": s, "functions": self.fn, "classes": self.cl, "aliases": {}}, **more)
+
+    def formula(self, name, source, args, ret=ONE, **more):
+        self.fn[f"{H}/{name}"] = F.define(f"{H}/{name}", sig(args, ret), self.full(source),
+                                          self.env(name, sig(args, ret), **more))
+        return self
+
+    def cls(self, name, keys, methods, **more):
+        self.cl[f"{H}/{name}"] = canon.define_class(f"{H}/{name}", self.source(name, keys, methods, **more), {
+            "functions": list(self.fn.values()), "classes": list(self.cl.values())})
+        return self
+
+    def source(self, name, keys, methods, **more):
+        ms = {m: h(self.fn[f"{H}/{name}/{m}"]) for m in methods}
+        return dict({"keys": dict(keys), "methods": ms, "order": [k for k, _ in keys], "steward": STEWARD}, **more)
+
+    def put(self, name, value, **args):
+        d = self.fn[f"{H}/{name}"]
+        self.rc.append(F.stored_receipt(d, f"{H}/{name}", args, value, TX))
+        return self
+
+    def world(self, extra=()):
+        fns = {n: {"bound": T0, "descriptor": d} for n, d in list(self.fn.items()) + list(extra)}
+        return {"classes": {n: {"bound": T0, "descriptor": d} for n, d in self.cl.items()}, "functions": fns,
+                "receipts": self.rc}
+
+
+def add(id_, kind, description, error=None, **fields):
+    vec = {"id": id_, "kind": kind, "description": "class-layer: " + description, "valid": error is None}
+    vec.update(fields)
+    if error is not None:
+        vec["error"] = error
+    vec = canon.copy_json(vec)
+    got = canon.run_vector(vec)
+    if error is not None and got.get("error") != error:
+        raise SystemExit(f"{id_}: expected {error}, the reference gives {got.get('detail', got)}")
+    if error is None:
+        if "error" in got:
+            raise SystemExit(f"{id_}: {got['detail']}")
+        for k in ("ast", "ast_sha256", "body", "inputs", "returns", "asof_dependent", "lineage", "tx", "receipt_asof",
+                  "fuel_used", "receipt_hash", "flattened", "class_hash", "methods", "rebuilt_from", "value"):
+            if k in got and k not in vec:
+                vec[k] = got[k]
+        bad = canon.check_vector(vec)
+        if bad:
+            raise SystemExit(f"{id_}: {bad}")
+    VECTORS.append(vec)
+    return vec
+
+
+def body(name, description, b, source, args=(), ret=ONE, error=None, prints=None, method_of=None):
+    """A `formula` vector; `prints` is the body, stated by hand."""
+    more = {} if method_of is None else {"method_of": f"{H}/{method_of}"}
+    ret = COUNT if ret is ONE and source.startswith("count(") else ret
+    env = b.env(f"{method_of}/q" if method_of else "q", sig(list(args), ret), **more)
+    group = "invalid/formula-layer-" if error else "formula/layer-"
+    fields = {} if prints is None else {"body": b.full(prints) + "\n"}
+    add(group + name, "formula", description, error, input=b.full(source), env=env, **fields)
+
+
+def value(name, description, b, source, want, args=(), given=None, ret=ONE, error=None, method_of=None):
+    """A `formula-eval` vector of a formula over the books; `want` is the value, stated by hand."""
+    q = f"{method_of}/q" if method_of else "q"
+    more = {} if method_of is None else {"method_of": f"{H}/{method_of}"}
+    ret = COUNT if ret is ONE and source.startswith("count(") else ret
+    s = sig(list(args), ret)
+    d = F.define(f"{H}/{q}", s, b.full(source), b.env(q, s, **more))
+    cell(name, description, b, q, want, given or {}, error, [(f"{H}/{q}", d)])
+
+
+def cell(name, description, b, fn, want, args, error=None, extra=()):
+    fields = {} if error else {"value": want}
+    add(("invalid/formula-eval-layer-" if error else "formula-eval/layer-") + name, "formula-eval", description, error,
+        world=b.world(extra), cell={"fn": f"{H}/{fn}", "args": args}, asof=AS, **fields)
+
+
+# ---------------------------------------------------------------------------
+# 16.3: an override reaches the parent's formulas; super; reserved names; circles; a final parent.
+
+def define(name, description, b, cls, methods, parent="p", error=None, bodies=None, rebuilt=None, keys=(), **more):
+    """A `subclass` vector. `methods`: a hash, or (source, args, returns). `bodies` and `rebuilt` are stated by hand."""
+    ms = {m: v if isinstance(v, str) else {"formula": b.full(v[0]), "signature": sig(v[1], *v[2:])}
+          for m, v in methods.items()}
+    source = dict({"keys": dict(keys), "methods": ms, "order": [k for k, _ in keys], "steward": STEWARD,
+                   "parent": canon.class_hash(b.cl[f"{H}/{parent}"])}, **more)
+    env = {"aliases": {}, "classes": b.cl, "functions": b.fn, "descriptors": getattr(b, "loose", [])}
+    group = "invalid/subclass-layer-" if error else "subclass/layer-"
+    fields = {} if error else {"rebuilt_from": {m: f"{H}/{x}" for m, x in rebuilt.items()}}
+    vec = add(group + name, "subclass", description, error, name=f"{H}/{cls}", input=json.dumps(source, indent=2),
+              env=env, **fields)
+    if error is None:
+        got = {m: d["body"] for m, d in vec["methods"].items()}
+        want = {m: b.full(x) + "\n" for m, x in bodies.items()}
+        if got != want:
+            raise SystemExit(f"{vec['id']}: the bodies are {json.dumps(got, indent=1)}")
+        # The class as bound: its methods under its name, for the evaluations and for a subclass of it.
+        made = subclass.define_subclass(f"{H}/{cls}", source, env)
+        b.cl[f"{H}/{cls}"] = made["flattened"]
+        for m, d in made["methods"].items():
+            b.fn[f"{H}/{cls}/{m}"] = d
+    return b
+
+
+X = [("x", S)]
+
+
+def parent(final=None):
+    """P: b recorded; a = b * 2; c = a + 1; d reads another object; e reads nothing of its own that changes."""
+    b = Books().stored("p/b", X).stored("p/n", X)
+    b.formula("p/a", "@p/b(x: x) * 2", X).formula("p/c", "@p/a(x: x) + 1", X)
+    b.formula("p/d", '@p/b(x: "k") + @p/b(x: x)', X).formula("p/e", "@p/n(x: x) + 5", X)
+    b.cls("p", [("x", SK)], ["a", "b", "c", "d", "e", "n"], **(final or {}))
+    return b.put("p/b", num("10"), x=text("k")).put("p/n", num("1"), x=text("k"))
+
+
+OVER_B = {"b": ("super.b() + 1000", X)}
+K = {"x": text("k")}
+b = define("override-reaches", "S overrides b. a reads b, c reads a: both are defined again as S's own, in turn; d is too, with "
+           "its read of its own object replaced and the read of another object left; e and n stay inherited.",
+           parent(), "s", OVER_B,
+           bodies={"b": f"@p/b@{h(parent().fn[H + '/p/b'])}(x: x) + 1000", "a": "@s/b(x: x) * 2", "c": "@s/a(x: x) + 1",
+                   "d": '@p/b(x: "k") + @s/b(x: x)'},
+           rebuilt={"a": "p/a", "c": "p/c", "d": "p/d"})
+cell("override-reaches", "S/c is ((10 + 1000) * 2) + 1.", b, "s/c", num("2021"), K)
+cell("override-parent-unchanged", "P/c of the same object still answers from P's own b: 10 * 2 + 1.", b, "p/c", num("21"), K)
+cell("override-other-object", "S/d reads P/b for the object written out, and S/b for its own: 10 + 1010.", b, "s/d",
+     num("1020"), K)
+b = define("super-follows", "super.a() reads a method that S's override of b reaches: it is S/super_a, a's body as S sees it.",
+           parent(), "s", dict(OVER_B, a=("super.a() + 1", X)),
+           bodies={"b": f"@p/b@{h(parent().fn[H + '/p/b'])}(x: x) + 1000", "a": "@s/super_a(x: x) + 1",
+                   "super_a": "@s/b(x: x) * 2", "c": "@s/a(x: x) + 1", "d": '@p/b(x: "k") + @s/b(x: x)'},
+           rebuilt={"super_a": "p/a", "c": "p/c", "d": "p/d"})
+cell("super-follows", "S/a is (10 + 1000) * 2 + 1.", b, "s/a", num("2021"), K)
+define("super-three-levels", "T under S under P, both with super.a(): T has super_a, S's a as T sees it, and super_super_a, P's a "
+       "as T sees it. S's super_a is not inherited.", b, "t", {"b": ("super.b() + 5", X)}, parent="s",
+       bodies={"b": f"@s/b@{h(b.fn[H + '/s/b'])}(x: x) + 5", "a": "@t/super_super_a(x: x) + 1", "c": "@t/a(x: x) + 1",
+               "super_super_a": "@t/b(x: x) * 2", "d": '@p/b(x: "k") + @t/b(x: x)'},
+       rebuilt={"a": "s/a", "c": "s/c", "super_super_a": "p/a", "d": "s/d"})
+P_A = h(parent().fn[f"{H}/p/a"])
+b = define("super-static", "S overrides a alone: what a reads, S leaves as it is, so super.a() is the parent's cell, by its hash.",
+           parent(), "s", {"a": ("super.a() + 1", X)},
+           bodies={"a": f"@p/a@{P_A}(x: x) + 1", "c": "@s/a(x: x) + 1"}, rebuilt={"c": "p/c"})
+cell("super-static", "S/c is (10 * 2 + 1) + 1.", b, "s/c", num("22"), K)
+define("same-text", "S writes a with exactly the text the rebuild gives: the same function, so rebuilt_from names it too (16.8).",
+       parent(), "s", dict(OVER_B, a=("this.b() * 2", X)),
+       bodies={"b": f"@p/b@{h(parent().fn[H + '/p/b'])}(x: x) + 1000", "a": "@s/b(x: x) * 2", "c": "@s/a(x: x) + 1",
+               "d": '@p/b(x: "k") + @s/b(x: x)'}, rebuilt={"a": "p/a", "c": "p/c", "d": "p/d"})
+define("same-as-parent", "S writes a as the parent has it: the parent's function, so a is inherited and nothing is rebuilt.",
+       parent(), "s", {"a": ("@p/b(x: x) * 2", X)}, bodies={}, rebuilt={})
+define("reserved-name", "A method name beginning with super_ is reserved.", parent(), "s", {"super_a": ("1", X)},
+       error="E_CLASS_MEMBER")
+define("circle", "b reads a, and a, rebuilt, reads S/b.", parent(), "s", {"b": ("this.a() + 1", X)}, error="E_CLASS_METHOD")
+OPEN = {"final": True, "open": ["b"]}
+define("final-reads-overridden", "The final parent opens b and not a, which reads it.", parent(OPEN), "s", OVER_B,
+       error="E_CLASS_FINAL")
+define("final-opens-both", "The final parent opens b and all that reads it.",
+       parent({"final": True, "open": ["a", "b", "c", "d"]}), "s", OVER_B,
+       bodies={"b": f"@p/b@{h(parent().fn[H + '/p/b'])}(x: x) + 1000", "a": "@s/b(x: x) * 2", "c": "@s/a(x: x) + 1",
+               "d": '@p/b(x: "k") + @s/b(x: x)'}, rebuilt={"a": "p/a", "c": "p/c", "d": "p/d"})
+
+
+# 16.3, methods that read themselves: rebuilt (the example of the text, in figures), and refused under super.
+AD = [("account", S), ("day", D)]
+
+
+def accounts():
+    b = Books().stored("p/moves", AD)
+    b.formula("p/balance", "if day <= 2026-01-01 then @p/moves(account: account, day: day) else "
+              "@p/balance(account: account, day: day - 1 d) + @p/moves(account: account, day: day)", AD)
+    b.cls("p", [("account", SK)], ["balance", "moves"])
+    for d, v in (("2026-01-01", "10"), ("2026-01-02", "20"), ("2026-01-03", "30")):
+        b.put("p/moves", num(v), account=text("k"), day=day(d))
+    return b
+
+
+def balance_of(c, moves):
+    return (f"if day <= 2026-01-01 then @{moves}/moves(account: account, day: day) else "
+            f"@{c}(account: account, day: day - 1 d) + @{moves}/moves(account: account, day: day)")
+
+
+PM = h(accounts().fn[f"{H}/p/moves"])
+define("super-reads-itself", "S's balance reads super.balance, and the parent's reads itself: which balance that read is of is not "
+       "settled, so it is refused, for now.", accounts(), "s",
+       {"moves": ("super.moves(day) + 100", AD), "balance": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
+define("super-reads-itself-alone", "The same with nothing else overridden.", accounts(), "s",
+       {"balance": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
+define("super-reads-itself-new-method", "The same in a new method of S.", accounts(), "s",
+       {"next": ("super.balance(day) + 1", AD)}, error="E_CLASS_METHOD")
+b = accounts()
+b.stored("p/part", AD).formula("p/total", "@p/part(account: account, day: day)", AD)
+b.formula("p/part", "if day <= 2026-01-01 then @p/moves(account: account, day: day) else @p/total(account: account, day: day - 1 d)", AD)
+b.cls("p", [("account", SK)], ["moves", "part", "total"])
+define("super-comes-back", "total reads part, and part reads total at the day before: total comes back to itself.", b, "s",
+       {"total": ("super.total(day) + 1", AD)}, error="E_CLASS_METHOD")
+b = define("rebuilt-reads-itself", "moves is overridden: balance, rebuilt, reads itself as S/balance.", accounts(), "s",
+           {"moves": ("super.moves(day) + 100", AD)},
+           bodies={"moves": f"@p/moves@{PM}(account: account, day: day) + 100", "balance": balance_of("s/balance", "s")},
+           rebuilt={"balance": "p/balance"})
+for fn, figures in (("p/balance", (10, 30, 60)), ("s/balance", (110, 230, 360))):
+    for i, v in enumerate(figures, 1):
+        cell(f"rebuilt-reads-itself-{fn[0]}-{i}", f"{fn} on {i} January is {v}.", b, fn, num(str(v)),
+             {"account": text("k"), "day": day(f"2026-01-0{i}")})
+
+# ---------------------------------------------------------------------------
+# 7: the view mark.
+
+b = Books().formula("total", "if as_at > 2026-01-01 then 1 else 0", [("as_at", VIEW)])
+b.formula("total_or", "if as_at > 2026-01-01 then 1 else 0", [("as_at", dict(VIEW, default="2026-01-01"))])
+body("view-fill", "A read that leaves out a marked argument takes the enclosing function's own.", b, "@total() + 1",
+     [("as_at", VIEW)], prints="@total(as_at: as_at) + 1")
+body("view-written-stands", "An argument written out stands.", b, "@total(as_at: 2026-03-01) + 1", [("as_at", VIEW)],
+     prints="@total(as_at: 2026-03-01) + 1")
+body("view-before-default", "The fill comes before a default.", b, "@total_or() + 1", [("as_at", VIEW)],
+     prints="@total_or(as_at: as_at) + 1")
+body("view-default", "With no marked argument of its own, the default.", b, "@total_or() + 1",
+     prints="@total_or(as_at: 2026-01-01) + 1")
+body("view-not-marked", "The enclosing function's argument is not marked.", b, "@total() + 1", [("as_at", D)],
+     error="E_FORMULA_ARG_MISSING")
+body("view-other-type", "The enclosing function's argument has another type.", b, "@total() + 1",
+     [("as_at", dict(S, view=True))], error="E_FORMULA_ARG_MISSING")
+add("invalid/function-layer-view-false", "function", "The only value of view is true.", "E_SCHEMA", input=json.dumps(
+    {"code": {"body": "", "lang": "stored"}, "inputs": [], "signature": sig([("as_at", dict(D, view=False))])}))
+
+# ---------------------------------------------------------------------------
+# 15.13: joins that can never match, links followed, groups, objects as values, links in a row.
+
+
+def books():
+    b = Books()
+    b.stored("customer/name", [("id", S)], "string").stored("customer/region", [("id", S)], back("region"))
+    b.stored("region/label", [("code", S)], "string")
+    b.cls("region", [("code", SK)], ["label"])
+    b.formula("customer/reach", "this.region().label()", [("id", S)], "string", method_of=f"{H}/customer",
+              classes=dict(b.cl, **{f"{H}/customer": {"keys": {"id": SK}, "order": ["id"], "steward": STEWARD, "methods": {
+                  m: h(b.fn[f"{H}/customer/{m}"]) for m in ("name", "region")}}}))
+    b.cls("customer", [("id", SK)], ["name", "reach", "region"])
+    b.stored("invoice/net", [("no", S)]).stored("invoice/customer", [("no", S)], back("customer"))
+    b.stored("invoice/doc", [("no", S)], "string").stored("doc_date", [("doc", S)], "date").stored("paid", [("no", S)])
+    b.formula("invoice/gross", "@invoice/net(no: no) * 2", [("no", S)])
+    b.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"], extent={"from": ["net"]})
+    b.stored("by_customer", [("no", of("invoice"))]).stored("fee", [("no", S)])
+    for no, net, cust, doc in (("i1", "100", "c1", "d1"), ("i2", "200", "c2", "d2"), ("i3", "300", "c1", "d2")):
+        b.put("invoice/net", num(net), no=text(no)).put("invoice/doc", text(doc), no=text(no))
+        b.put("invoice/customer", text(f'{H}/customer(id:"{cust}")'), no=text(no))
+    b.put("doc_date", day("2026-01-15"), doc=text("d1")).put("doc_date", day("2026-02-15"), doc=text("d2"))
+    b.put("paid", num("100"), no=text("i1"))
+    for c, name, region in (("c1", "Ada", "n"), ("c2", "Bo", "s")):
+        b.put("customer/name", text(name), id=text(c)).put("customer/region", text(f'{H}/region(code:"{region}")'), id=text(c))
+    return b.put("region/label", text("north"), code=text("n")).put("region/label", text("south"), code=text("s"))
+
+
+b = books()
+body("join-object-and-plain", "no holds an invoice on one side and a plain string on the other: they can never be equal.", b,
+     "sum(@by_customer(no: *) * @fee(no: *))", error="E_FORMULA_JOIN")
+body("join-plain", "Two plain keys of one name join.", b, "sum(@invoice/net(no: *) * @fee(no: *))",
+     prints="sum(@invoice/net(no: *) * @fee(no: *))")
+value("via-object", "The name of each invoice's customer, by its recorded link.", b,
+      "count(filter(via(@invoice/customer(no: *), @customer/name(id: *)), n -> n = \"Ada\"))", num("2"))
+value("via-plain", "The net of the invoices whose document, a plain string that is the target's one open key, is dated in January.", b,
+      "sum(over(@invoice/net(no: *), filter(via(@invoice/doc(no: *), @doc_date(doc: *)), d -> d <= 2026-01-31)))",
+      num("100"))
+value("via-absent", "A target with no value for a link that is recorded is absent.", b,
+      "count(via(@invoice/doc(no: *), @fee(no: *)))", None, error="E_FORMULA_ABSENT")
+body("via-computed-target", "The target is a stored function.", b, "count(via(@invoice/doc(no: *), @invoice/gross(no: *)))",
+     error="E_FORMULA_UNBOUNDED")
+body("via-not-a-read", "The target is a read.", b, "count(via(@invoice/doc(no: *), 1))", error="E_FORMULA_PLACEMENT")
+body("via-other-class", "The link names customers, and the target takes no customer's keys.", b,
+     "count(via(@invoice/customer(no: *), @doc_date(doc: *)))", error="E_FORMULA_JOIN")
+value("recorded", "How many invoices have a document whose date is recorded.", b,
+      "count(filter(recorded(@invoice/doc(no: *), @doc_date(doc: *)), r -> r))", num("3"))
+value("recorded-false", "A link to nothing recorded is false, not a fault.", b,
+      "count(filter(recorded(@invoice/doc(no: *), @fee(no: *)), r -> not r))", num("3"))
+value("group-sum", "The invoices' net by the date of their document: 100 and 200 + 300.", b,
+      "at(group(@invoice/net(no: *), via(@invoice/doc(no: *), @doc_date(doc: *)), sum), 2026-02-15)", num("500"))
+value("group-count", "Two dates, so two groups.", b,
+      "count(group(@invoice/net(no: *), via(@invoice/doc(no: *), @doc_date(doc: *)), max))", num("2"))
+value("group-member-without-by", "A member with no value to group by is absent, never left out.", b,
+      "count(group(@invoice/net(no: *), @paid(no: *), sum))", None, error="E_FORMULA_ABSENT")
+value("object-equals-this", "The net of the invoices whose customer is this one: 100 + 300.", b,
+      "sum(over(@invoice/net(no: *), filter(@invoice/customer(no: *), c -> c = this)))", num("400"), [("id", S)],
+      {"id": text("c1")}, method_of="customer")
+value("object-returned", "An object as the value of a body.", b, "@customer(id)", text(f'{H}/customer(id:"c1")'), [("id", S)],
+      {"id": text("c1")}, back("customer"))
+body("object-other-class", "An object compared with links to another class can never be equal.", b,
+     "count(filter(@customer/region(id: *), r -> r = this))", [("id", S)], error="E_FORMULA_JOIN", method_of="customer")
+body("object-arithmetic", "this is no operand of arithmetic.", b, "this + 1", [("id", S)], error="E_FORMULA_RESERVED",
+     method_of="customer")
+body("link-chain", "this.customer().region().label(): two recorded links in a row.", b, "this.customer().region().label()",
+     [("no", S)], "string", method_of="invoice")
+value("link-chain", "i2's customer is c2, whose region is s.", b, "this.customer().region().label()", text("south"),
+      [("no", S)], {"no": text("i2")}, "string", method_of="invoice")
+
+# ---------------------------------------------------------------------------
+# 16.1 extent.from, and 15.13 over.
+
+
+def cls_vec(name, description, methods, extent, error=None, **more):
+    b = books()
+    b.stored("invoice/one", [("no", S), ("line", S)])
+    src = b.source("invoice", [("no", SK)], methods, extent=extent, **more)
+    env = {"functions": list(b.fn.values()), "classes": [b.cl[f"{H}/customer"], b.cl[f"{H}/invoice"]]}
+    add(("invalid/class-layer-" if error else "class/layer-") + name, "class", description, error, name=f"{H}/invoice",
+        input=json.dumps(src, indent=2), env=env)
+
+
+cls_vec("extent-from", "The objects are the cells of a stored method that takes exactly the class keys.", ["gross", "net"],
+        {"from": ["net"]})
+cls_vec("extent-from-two", "Two methods, sorted.", ["doc", "net"], {"from": ["doc", "net"]})
+cls_vec("extent-from-unsorted", "from is a sorted set.", ["doc", "net"], {"from": ["net", "doc"]}, "E_CANON_SET")
+cls_vec("extent-from-computed", "A computed method lists no objects.", ["gross", "net"], {"from": ["gross"]}, "E_CLASS_MEMBER")
+cls_vec("extent-from-further-argument", "The method takes more than the class keys.", ["net", "one"], {"from": ["one"]},
+        "E_CLASS_MEMBER")
+cls_vec("extent-from-unknown", "from names no method of the class.", ["net"], {"from": ["doc"]}, "E_CLASS_MEMBER")
+cls_vec("extent-from-and-keys", "from and keys are two lists of the same objects.", ["net"],
+        {"from": ["net"], "keys": h(b.fn[f"{H}/invoice/net"])}, "E_CLASS_MEMBER")
+sub = books()
+add("class/layer-extent-not-inherited", "class", "A subclass has no list of its parent's: it names its own.",
+    name=f"{H}/credit_note", env={"functions": list(sub.fn.values()), "classes": list(sub.cl.values())},
+    input=json.dumps({"keys": {}, "methods": {}, "order": [], "steward": STEWARD,
+                      "parent": canon.class_hash(sub.cl[f"{H}/invoice"])}, indent=2))
+
+GROSS, NET = "@invoice/gross(no: *)", "@invoice/net(no: *)"
+body("over-fill", "A slice of a computed method over its class's keys is filled with the class's list at define.", b,
+     f"sum({GROSS})", prints=f"sum(over({GROSS}, {NET}))")
+body("over-written", "over written out has the hash of the filled one.", b, f"sum(over({GROSS}, {NET}))",
+     prints=f"sum(over({GROSS}, {NET}))")
+if VECTORS[-1]["ast_sha256"] != VECTORS[-2]["ast_sha256"]:
+    raise SystemExit("the fill and the written over differ")
+value("over-fill", "2 * (100 + 200 + 300).", b, f"sum({GROSS})", num("1200"))
+value("over-filtered", "Only the invoices of a list of two.", b, f"sum(over({GROSS}, filter({NET}, n -> n >= 200)))", num("1000"))
+value("over-two-lists", "Two lists are united, each key once.", b, f"sum(over({GROSS}, {NET}, @paid(no: *)))", num("1200"))
+value("over-empty-list", "An empty list: the sum of nothing.", b, f"sum(over({GROSS}, @fee(no: *)))", num("0"))
+value("over-member-absent", "A key of the list with no value of the read is absent, never left out.", b,
+      f"sum(over(@paid(no: *), {NET}))", None, error="E_FORMULA_ABSENT")
+body("over-no-list", "over needs a list.", b, f"sum(over({GROSS}))", error="E_FORMULA_ARITY")
+body("over-not-a-read", "over's first argument is a read.", b, f"sum(over(5, {NET}))", error="E_FORMULA_PLACEMENT")
+body("over-other-key", "A list with keys the read does not have open.", b, f"sum(over({GROSS}, @doc_date(doc: *)))",
+     error="E_FORMULA_JOIN")
+nolist = books()
+nolist.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"])
+body("over-class-without-list", "The class names no list, so the read has no ids.", nolist, f"sum({GROSS})",
+     error="E_FORMULA_UNBOUNDED")
+
+
+def main():
+    for vec in VECTORS:
+        path = OUT / f"{vec['id']}.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(vec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(VECTORS)} vectors")
+
+
+if __name__ == "__main__":
+    main()

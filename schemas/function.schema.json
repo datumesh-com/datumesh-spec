@@ -117,6 +117,10 @@
                   "greek_unaccented",
                   "label_fold"
                 ]
+              },
+              "view": {
+                "description": "Optional, provisional (the class layer): true marks an argument that says how the books are looked at; a read that leaves it out takes the enclosing function's own argument of the same name, when that one is marked too (SPEC.md 7).",
+                "const": true
               }
             },
             "allOf": [

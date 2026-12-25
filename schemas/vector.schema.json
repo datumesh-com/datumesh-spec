@@ -50,7 +50,8 @@
         "files-members",
         "catalog",
         "asof-pick",
-        "key-not-held"
+        "key-not-held",
+        "subclass"
       ]
     },
     "description": {
@@ -779,6 +780,25 @@
     "cell_id": {
       "$ref": "defs.schema.json#/$defs/hex64",
       "description": "spec-0.7.1, files-versions and asof-pick vectors: the cell whose versions file it is."
+    },
+    "methods": {
+      "type": "object",
+      "description": "Provisional (the class layer), subclass vectors: each function that defining the class makes (16.3), by method name: the author's formulas, the rebuilt methods and the super_ methods.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["body", "fn_hash", "inputs"],
+        "additionalProperties": false,
+        "properties": {
+          "body": {"type": "string"},
+          "fn_hash": {"$ref": "defs.schema.json#/$defs/hex64"},
+          "inputs": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "rebuilt_from": {
+      "type": "object",
+      "description": "Provisional (the class layer), subclass vectors: as the class answer's rebuilt_from (16.8).",
+      "additionalProperties": {"type": "string"}
     }
   },
   "oneOf": [

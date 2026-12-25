@@ -1135,7 +1135,7 @@ def _resolve_read(tree, env):
         else:
             bound[name] = _resolve_arg(arg, callee["signature"]["args"][name] if callee is not None else None, env)
     if callee is not None:
-        _fill_defaults(fq, callee, bound)
+        _fill_defaults(fq, callee, bound, env=env)
     return {"node": "read", "fn": fq, "args": bound}
 
 
@@ -1267,12 +1267,26 @@ def _literal_node(decl):
     return {"node": "op", "op": "neg", "args": [node]} if neg else node
 
 
-def _fill_defaults(fq, callee, bound, skip=()):
-    """Unbound arguments: the asof default (16.7, 7), a literal default (K13), then E_FORMULA_ARG_MISSING."""
+def _view_fill(name, decl, env):
+    """The enclosing function's own argument, for a marked one a read leaves out (7, provisional, the class layer)."""
+    if not decl.get("view") or env is None or env.get("stored_body") or "signature" not in env:
+        return None
+    own = env["signature"]["args"].get(name, {})
+    if not own.get("view") or own["type"] != decl["type"] or own.get("unit") != decl.get("unit"):
+        return None
+    return {"node": "var", "name": name}
+
+
+def _fill_defaults(fq, callee, bound, skip=(), env=None):
+    """Unbound arguments: a view argument (7), the asof default (16.7, 7), a literal default (K13), then E_FORMULA_ARG_MISSING."""
     for name in canon.keys_in_order(callee["signature"]["args"]):
         if name in bound or name in skip:
             continue
         decl = callee["signature"]["args"][name]
+        view = _view_fill(name, decl, env)
+        if view is not None:
+            bound[name] = view
+            continue
         if decl.get("default") == "asof":
             asof = {"node": "call", "fn": "asof", "args": [], "named": {}}
             bound[name] = asof if decl["type"] == "instant" else {"node": "call", "fn": "date_of", "args": [asof],
@@ -1402,7 +1416,7 @@ def _bind_method_args(fq, callee, key_names, keys, args, env):
             bound[name] = {"node": "range", "lo": resolve(arg[1], env), "hi": resolve(arg[2], env)}
         else:
             bound[name] = _resolve_arg(arg, sig["args"][name], env)
-    _fill_defaults(fq, callee, bound, skip=key_names)
+    _fill_defaults(fq, callee, bound, skip=key_names, env=env)
     return bound
 
 
