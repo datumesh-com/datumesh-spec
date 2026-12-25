@@ -343,7 +343,8 @@
           ]
         }
       }
-    ]
+    ],
+    "definer": "books.example.org"
   },
   "error": "E_CANON_SET"
 }

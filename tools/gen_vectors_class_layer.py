@@ -495,7 +495,7 @@ def cls_vec(name, description, methods, extent, error=None, **more):
     b = books()
     b.stored("invoice/one", [("no", S), ("line", S)])
     src = b.source("invoice", [("no", SK)], methods, extent=extent, **more)
-    env = {"functions": list(b.fn.values()), "classes": [b.cl[f"{H}/customer"], b.cl[f"{H}/invoice"]]}
+    env = {"functions": list(b.fn.values()), "classes": [b.cl[f"{H}/customer"], b.cl[f"{H}/invoice"]], "definer": H}
     add(("invalid/class-layer-" if error else "class/layer-") + name, "class", description, error, name=f"{H}/invoice",
         input=json.dumps(src, indent=2), env=env)
 
@@ -512,7 +512,7 @@ cls_vec("extent-from-and-keys", "from and keys are two lists of the same objects
         {"from": ["net"], "keys": h(b.fn[f"{H}/invoice/net"])}, "E_CLASS_MEMBER")
 sub = books()
 add("class/layer-extent-not-inherited", "class", "A subclass has no list of its parent's: it names its own.",
-    name=f"{H}/credit_note", env={"functions": list(sub.fn.values()), "classes": list(sub.cl.values())},
+    name=f"{H}/credit_note", env={"functions": list(sub.fn.values()), "classes": list(sub.cl.values()), "definer": H},
     input=json.dumps({"keys": {}, "methods": {}, "order": [], "steward": STEWARD,
                       "parent": canon.class_hash(sub.cl[f"{H}/invoice"])}, indent=2))
 

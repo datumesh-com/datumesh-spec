@@ -343,7 +343,8 @@
           ]
         }
       }
-    ]
+    ],
+    "definer": "books.example.org"
   },
   "flattened": "{\"extent\":{\"from\":[\"net\"]},\"keys\":{\"no\":{\"key_normalisation\":\"none\",\"type\":\"string\"}},\"methods\":{\"gross\":\"b444a84792134f457da711eea463146da0224a23374b17b25407472a966f6a26\",\"net\":\"9f2f8e9543eaabe258c79cf4a28fe03ac715d5fcf68d792688c29bc07fbe364f\"},\"order\":[\"no\"],\"steward\":{\"namespace\":\"books.example.org\",\"process\":\"https://books.example.org/classes/change\"}}",
   "class_hash": "e76c2871c8ff4ddbe56aa194856fb432ad8edc357d14ddf25410ae2081b25be8"
