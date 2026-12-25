@@ -139,6 +139,9 @@ BUILTINS.update({
     "first_after": (("slice", "x"), ("bound", "along"), False),
     "last_by": (("slice", "by"), (), False),  # spec-0.6.2 (15.7, 15.13)
     "first_by": (("slice", "by"), (), False),
+    "group": (("slice", "by", "aggregate"), (), False),  # provisional, the class layer (15.7, 15.13)
+    "via": (("link", "target"), (), False),
+    "recorded": (("link", "target"), (), False),  # provisional: whether via would find a member (15.13)
     "nearest": (("slice", "x"), ("bound", "along"), False),
     "within": (("slice", "x", "bound"), ("along",), False),
     "interpolate": (("slice", "x"), ("method", "bound", "along"), False),
@@ -504,6 +507,7 @@ CMP = ("=", "<>", "<", "<=", ">", ">=")
 class Parser:
     def __init__(self, tokens):
         self.t, self.i, self.depth = tokens, 0, 0
+        self.bare_this = False  # whether a this that is no receiver was read
 
     def peek(self, k=0):
         return self.t[min(self.i + k, len(self.t) - 1)]
@@ -750,6 +754,10 @@ class Parser:
             if tok.text in RESERVED and self.peek(1).kind == "DOT":  # spec-0.5.0: this.m(), super.m()
                 self.advance()
                 return (tok.text,)
+            if tok.text == "this" and not self.is_p("(", 1):  # 16.3 "An object as a value" (provisional)
+                self.advance()
+                self.bare_this = True
+                return ("this",)
             if w in RESERVED:
                 fail("E_FORMULA_RESERVED", f"{tok.text} is reserved")
             if self.is_p("(", 1):
@@ -793,7 +801,7 @@ class Parser:
         return None
 
     def lambda_ahead(self):
-        """name -> or ( name {, name} ) ->"""
+        """name -> or ( name {, lambda-key} ) ->, a lambda-key being name or name: name (15.3)"""
         if self.peek().kind == "WORD" and self.is_p("->", 1):
             return True
         if not self.is_p("("):
@@ -803,6 +811,8 @@ class Parser:
             if self.peek(k).kind != "WORD":
                 return False
             k += 1
+            if k > 2 and self.is_p(":", k) and self.peek(k + 1).kind == "WORD":
+                k += 2
             if self.is_p(")", k):
                 return self.is_p("->", k + 1)
             if not self.is_p(",", k):
@@ -814,7 +824,9 @@ class Parser:
         if self.is_p("("):
             self.advance()
             while True:
-                params.append(self.advance().text)
+                key = self.label()
+                name = self.advance().text
+                params.append(name if key is None else [key, name])
                 if self.is_p(")"):
                     self.advance()
                     break
@@ -877,7 +889,13 @@ def parse(source):
     """The surface tree of a body (SPEC 15.3)."""
     tokens = tokenize(source)
     p = Parser(tokens)
-    tree = p.body()
+    try:
+        tree = p.body()
+    except FormulaError as e:
+        if not p.bare_this:
+            raise
+        # A bare this in a body that does not parse is the first failure, as before it could be a value (16.3).
+        fail("E_FORMULA_RESERVED", f"this is reserved (16.3); and then: {e.detail}")
     if _count_nodes(tree) > LIMIT_NODES:
         fail("E_FORMULA_LIMIT", f"more than {LIMIT_NODES} nodes")
     return tree
@@ -969,12 +987,20 @@ def resolve(tree, env):
     if k == "var":
         return {"node": "var", "name": _variable_name(tree[1])}
     if k == "op":
-        return {"node": "op", "op": tree[1], "args": [resolve(a, env) for a in tree[2]]}
+        if ("this",) in tree[2] and tree[1] in ("+", "-", "*", "/", "^", "neg"):
+            fail("E_FORMULA_RESERVED", "this is no operand of arithmetic (16.3)")
+        operand = _value_or_object if tree[1] in ("=", "<>") else resolve
+        return {"node": "op", "op": tree[1], "args": [operand(a, env) for a in tree[2]]}
+    if k == "this":
+        if (env or {}).get("method_of") is None:
+            fail("E_FORMULA_RESERVED", "this is for the body of a method (16.3)")
+        fail("E_FORMULA_METHOD", "this is a value only where a string that names an object is expected (16.3)")
     if k == "if":
-        return {"node": "if", "cond": resolve(tree[1], env), "then": resolve(tree[2], env), "else": resolve(tree[3], env)}
+        return {"node": "if", "cond": resolve(tree[1], env), "then": _value_or_object(tree[2], env),
+                "else": _value_or_object(tree[3], env)}
     if k == "let":
         name = _variable_name(tree[1])
-        return {"node": "let", "name": name, "value": resolve(tree[2], env), "body": resolve(tree[3], env)}
+        return {"node": "let", "name": name, "value": _value_or_object(tree[2], env), "body": resolve(tree[3], env)}
     if k == "read":
         if tree[1] is not None and _class_of(env, tree[1]) is not None:
             fail("E_FORMULA_METHOD", f"{tree[1]} is a class: an object is not a value, call one of its methods")
@@ -1060,9 +1086,69 @@ def _is_key_literal(tree):
         and tree[1] not in RESERVED
 
 
-def _resolve_arg(tree, decl, env, normalisation=None):
+# 16.3 "An object as a value" (provisional, the class layer).
+def _written_object(tree, env):
+    """The class of the object a tree writes, this or a class's name with keys, or None."""
+    if tree[0] == "this":
+        return (env or {}).get("method_of")
+    if tree[0] == "read" and len(tree) == 4:
+        fq = tree[1] if tree[1] is not None else (env or {}).get("aliases", {}).get(tree[2])
+        return fq if fq is not None and _class_of(env, fq) is not None else None
+    return None
+
+
+def _literal_object(tree, env):
+    """Whether an object is written with literal keys only (a class-typed position holds its encoding)."""
+    def literal(a):
+        if a[0] in ("str", "num", "date", "instant", "bool", "open", "range") or _is_key_literal(a):
+            return True
+        if a[0] == "op" and a[1] == "neg":
+            return a[2][0][0] == "num"
+        return _written_object(a, env) is not None and _literal_object(a, env)
+    return tree[0] == "read" and all(literal(a) for _, a in tree[3])
+
+
+def _value_or_object(tree, env):
+    """An expression where an object may stand as a value."""
+    name = _written_object(tree, env)
+    if tree[0] == "let":  # a let has the value of its body, so an object may stand there where the let does
+        bound = _variable_name(tree[1])
+        return {"node": "let", "name": bound, "value": _value_or_object(tree[2], env),
+                "body": _value_or_object(tree[3], env)}
+    if name is None:
+        return resolve(tree, env)
+    if tree[0] == "this":
+        desc = _class_of(env, name)
+        if desc is None:
+            fail("E_FORMULA_UNRESOLVED", f"{name} has no binding")
+        keys = {k: {"node": "var", "name": k} for k in desc["keys"]}
+    else:
+        name, _, keys = _resolve_object(tree, env, value=True)
+    return {"node": "object", "class": name, "keys": {k: keys[k] for k in canon.keys_in_order(keys)}}
+
+
+def _returned_object(node, env):
+    """An object the body returns is of a class its return declares, else it is no value."""
+    if node["node"] == "if":
+        _returned_object(node["then"], env)
+        _returned_object(node["else"], env)
+    elif node["node"] == "let":
+        _returned_object(node["body"], env)
+    elif node["node"] == "object":
+        returns = env["signature"]["returns"]
+        if not isinstance(returns, dict) or node["class"] not in returns.get("classes", ()):
+            fail("E_FORMULA_METHOD", f"the body returns an object of {node['class']}, which its return does not declare")
+
+
+def _resolve_arg(tree, decl, env, normalisation=None, computed=True):
     """An argument bound to a declared parameter: key literals are strings there (16.3), and an object
-    literal in a class-typed position is its key encoding (16.5)."""
+    literal in a class-typed position is its key encoding (16.5). An object with other keys is the object as a
+    value, where computed says so (not in a receiver's key, which takes only this)."""
+    if decl is not None and decl.get("classes") and _written_object(tree, env) is not None \
+            and (tree[0] == "this" or computed and not _literal_object(tree, env)):
+        if _written_object(tree, env) not in decl["classes"]:
+            fail("E_FORMULA_TYPE", f"an object of {_written_object(tree, env)} where {decl['classes']} is declared")
+        return _value_or_object(tree, env)
     if decl is not None and _is_key_literal(tree):
         if decl["type"] != "string":
             fail("E_FORMULA_TYPE", f"the key literal {tree[1]} is a string; this argument is a {decl['type']}")
@@ -1164,8 +1250,8 @@ def _key_decl(decl):
     return dict(decl, valid=False)
 
 
-def _resolve_object(tree, env):
-    """A read of a class name: an object (16.3). Returns (class name, descriptor, {key: node})."""
+def _resolve_object(tree, env, value=False):
+    """A read of a class name: an object (16.3), as a value or not. Returns (class name, descriptor, {key: node})."""
     _, fq, alias, args = tree[:4]
     if alias is not None:
         aliases = (env or {}).get("aliases", {})
@@ -1191,7 +1277,7 @@ def _resolve_object(tree, env):
         if arg[0] in ("open", "range"):
             fail("E_FORMULA_PLACEMENT", "an object binds every key: there are no slices of objects")
         decl = desc["keys"][name]
-        keys[name] = _resolve_arg(arg, _key_decl(decl), env, decl.get("key_normalisation"))
+        keys[name] = _resolve_arg(arg, _key_decl(decl), env, decl.get("key_normalisation"), computed=value)
     for name in canon.keys_in_order(desc["keys"]):
         if name not in keys:
             fail("E_FORMULA_ARG_MISSING", f"{fq} needs its key {name}")
@@ -1274,11 +1360,14 @@ def _resolve_method(tree, env):
             fail("E_FORMULA_METHOD", f"{fq} does not take the keys of {cname} first: not an extension method")
         key_names = list(desc["order"])
     else:
-        if m not in desc["methods"]:
+        # 16.3 "A method that reads itself": in the body of cname/m, m is the method being defined.
+        own = not pinned and env.get("method_of") == cname and env.get("name") == f"{cname}/{m}"
+        if m not in desc["methods"] and not own:
             fail("E_FORMULA_METHOD", f"{cname} has no method {m}")
         if m == desc.get("lookup"):  # spec-0.5.0 (Q10 a): it takes a label, not an object's keys
             fail("E_FORMULA_METHOD", f"{m} is {cname}'s lookup: read it by its plain name, {cname}/{m}(label)")
-        fq = _method_name(_classes(env), cname, desc, m, _held(env))  # K5: the defining class's name, pinned or not (super too)
+        # K5: the defining class's name, pinned or not (super too)
+        fq = env["name"] if own else _method_name(_classes(env), cname, desc, m, _held(env))
         if pinned:
             callee = _pinned(env, desc["methods"][m])
             if callee is None:
@@ -1298,6 +1387,9 @@ def _resolve_method(tree, env):
     if missing:
         fail("E_FORMULA_METHOD", f"{fq} takes the key {missing[0]}, which this method's own arguments lack")
     bound = _bind_method_args(fq, callee, key_names, {k: keys[k] for k in key_names}, args, env)
+    # Where the class is bound with the method already, the read is of that function, as a released test has it.
+    if not qualified and own and env.get("functions", {}).get(fq) is None and all(a == {"node": "var", "name": n} for n, a in bound.items()):
+        fail("E_FORMULA_CYCLE", f"{fq} reads itself with its own arguments, unchanged (16.3)")
     node = {"node": "read", "fn": fq, "args": bound}
     if pinned:
         if any(a["node"] in ("open", "range") for a in bound.values()):
@@ -1341,6 +1433,47 @@ def _static_classes(node, env):
         except canon.DatumeshError:
             return None
     return None
+
+
+def _link_classes(node, env, lets=None):
+    """The classes the values of a slice of object keys may name (15.13 'Following a recorded link'), when its
+    expression says: a read whose function returns classes, the target of a via, or a filter or ordering of one."""
+    if node["node"] == "read":
+        return _static_classes(node, env)
+    if node["node"] == "var" and node["name"] in (lets or {}):
+        return _link_classes(lets[node["name"]], env, lets)
+    if node["node"] == "call":
+        if node["fn"] == "via":
+            return _link_classes(node["args"][1], env, lets)
+        if node["fn"] in ("filter", "last_by", "first_by"):
+            return _link_classes(node["args"][0], env, lets)
+    return None
+
+
+def _hides_classes(node, env, lets):
+    """Whether a read beneath node returns object keys (a link whose classes _link_classes cannot tell)."""
+    k = node["node"]
+    if k == "read":
+        return _static_classes(node, env) is not None
+    if k == "var":
+        return node["name"] in lets and _hides_classes(lets[node["name"]], env, lets)
+    if k == "call":
+        if node["fn"] in ("via", "recorded"):  # the target's value, not the link's
+            return False
+        subs = list(node["args"]) + list(node["named"].values())
+    elif k == "op":
+        subs = node["args"]
+    elif k == "if":
+        subs = [node["cond"], node["then"], node["else"]]
+    elif k == "let":
+        subs = [node["value"], node["body"]]
+    elif k == "lambda":
+        subs = [node["body"]]
+    elif k == "object":
+        return True
+    else:
+        subs = []
+    return any(_hides_classes(x, env, lets) for x in subs)
 
 
 def _resolve_dispatch(tree, env):
@@ -1436,7 +1569,8 @@ def _resolve_if(args, env):
         param = params[i] if label is None else label
         if param not in params:
             fail("E_FORMULA_ARG_UNKNOWN", f"if() has no parameter {label}")
-        bound[param] = _arg("if", param, a, env)
+        branch = param != "condition" and _written_object(a, env) is not None
+        bound[param] = _value_or_object(a, env) if branch else _arg("if", param, a, env)
     if len(bound) != 3:
         fail("E_FORMULA_ARITY", "if() takes three arguments")
     return {"node": "if", "cond": bound["condition"], "then": bound["then"], "else": bound["else"]}
@@ -1446,10 +1580,20 @@ def _arg(fn, param, a, env):
     if a[0] == "lambda":
         if not (fn in ("map", "filter") and param == "fn"):
             fail("E_FORMULA_PLACEMENT", "a lambda is only the second argument of map or filter")
-        params = [_variable_name(p) for p in a[1]]
+        params, keys = [], {}
+        for p in a[1]:
+            key, name = p if isinstance(p, list) else (None, p)
+            if key is not None:
+                _label_name(key)
+            params.append(_variable_name(name))
+            if key not in (None, name):  # provisional, the class layer (15.5): the open argument under another name
+                keys[name] = key
         if len(set(params)) != len(params):
             fail("E_FORMULA_SHADOW", "lambda parameters must differ")
-        return {"node": "lambda", "params": params, "body": resolve(a[2], env)}
+        node = {"node": "lambda", "params": params, "body": resolve(a[2], env)}
+        if keys:
+            node["keys"] = keys
+        return node
     if param == "aggregate":
         if a[0] != "var" or a[1].lower() not in AGGREGATES:
             fail("E_FORMULA_ENUM", f"the aggregate of {fn}() is one of {', '.join(AGGREGATES)}")
@@ -1464,7 +1608,14 @@ def _arg(fn, param, a, env):
 @deep
 def canonical_ast(source, env=None):
     """Parse and resolve. Without an environment, aliases and positional reads are refused."""
-    return resolve(parse(source), env)
+    tree = parse(source)
+    if tree == ("this",) and env is not None:
+        returns = env["signature"]["returns"]
+        if (returns if isinstance(returns, str) else returns["type"]) != "string":
+            fail("E_FORMULA_RESERVED", "this is an object, and the function returns no string (16.3)")
+    ast = _value_or_object(tree, env)
+    _returned_object(ast, env)
+    return ast
 
 
 def ast_hash(ast):
@@ -1533,7 +1684,8 @@ def _p(node, need=0):
     if k == "let":
         return f"let {node['name']} = {_p(node['value'])} in {_p(node['body'])}"
     if k == "lambda":
-        params = node["params"]
+        keys = node.get("keys", {})
+        params = [f"{keys[p]}: {p}" if p in keys else p for p in node["params"]]
         head = params[0] if len(params) == 1 else "(" + ", ".join(params) + ")"
         return f"{head} -> {_p(node['body'])}"
     if k == "read":
@@ -1546,6 +1698,8 @@ def _p(node, need=0):
                 parts.append(f"{name}: {_p(a)}")
         pin = f"@{node['fn_hash']}" if "fn_hash" in node else ""  # spec-0.5.0: the print of super
         return f"{node['fn']}{pin}({', '.join(parts)})"
+    if k == "object":  # provisional (16.3)
+        return f"{node['class']}({', '.join(f'{n}: {_p(a)}' for n, a in node['keys'].items())})"
     if k == "dispatch":  # spec-0.5.0 (16.6)
         parts = [f"{name}: {_p(node['args'][name])}" for name in canon.keys_in_order(node["args"])]
         return f"{_wrap(node['on'], PRIMARY)}.{node['method']}({', '.join(parts)})"
@@ -1638,10 +1792,24 @@ class Ty:
 
 
 class Key:
-    __slots__ = ("kind", "unit", "valid", "integer")
+    __slots__ = ("kind", "unit", "valid", "integer", "holds")
 
-    def __init__(self, kind, unit, valid, integer=False):
+    def __init__(self, kind, unit, valid, integer=False, holds=()):
         self.kind, self.unit, self.valid, self.integer = kind, unit, valid, integer
+        # 15.13 "Keys that can never be equal": the classes whose keys a string argument holds, or ("",) for a
+        # plain string; empty when it is not known (another type, or a stored body), and never refused.
+        self.holds = holds
+
+
+def _holds_text(holds):
+    return "a plain string" if holds == ("",) else "the key of " + " or ".join(holds)
+
+
+def joinable(name, a, b, what):
+    """15.13 "Keys that can never be equal" (provisional): two open arguments of one name, by what each holds."""
+    if a.holds and b.holds and not set(a.holds) & set(b.holds):
+        fail("E_FORMULA_JOIN", f"{what}: {name} holds {_holds_text(a.holds)} on one side and {_holds_text(b.holds)} on "
+             "the other, so no two are ever equal: declare the class on both, or use via")
 
 
 def NUM(unit):
@@ -1700,7 +1868,8 @@ def decl_unit(unit, bind):
 
 
 class Compiled:
-    def __init__(self, ast, ty, inputs, asof_dependent, annotations):
+    def __init__(self, ast, ty, inputs, asof_dependent, annotations, env):
+        self.env = env  # the classes an object as a value is checked against (16.3)
         self.ast = ast
         self.ast_sha256 = ast_hash(ast)
         self.body = print_ast(ast) + "\n"
@@ -1725,6 +1894,9 @@ class Checker:
         self.asof_dependent = False
         self.lambda_depth = 0
         self.ann = {}
+        self.linked = {}  # lambda parameter that holds object keys -> the classes they may be of
+        self.lets = {}  # let name -> its value's node (a name is bound once: no shadowing)
+        self.defining = not (env.get("evaluating") or env.get("stored_body"))  # 15.13: a stored body joins as it did
 
     # -- scope entries: name -> (Ty, unit atom for string names or None)
     def own_scope(self):
@@ -1796,6 +1968,7 @@ class Checker:
             if name in scope:
                 fail("E_FORMULA_SHADOW", f"{name} is already a name here")
             vty = self.check(node["value"], scope)
+            self.lets[name] = node["value"]
             if vty.lit is not None:  # a let name is not a literal (spec-0.7.3)
                 vty = Ty(vty.kind, vty.unit, zero=vty.zero)
             inner = dict(scope)
@@ -1816,7 +1989,54 @@ class Checker:
             return self.check_call(node, scope)
         if k == "dispatch":  # spec-0.5.0 (16.6)
             return self.check_dispatch(node, scope)
+        if k == "object":  # provisional (16.3)
+            return self.check_object(node, scope)
         raise AssertionError(node)
+
+    def check_object(self, node, scope):
+        """16.3 'An object as a value': its keys have the types and units its class declares."""
+        desc = _class_of(self.env, node["class"])
+        for name, a in node["keys"].items():
+            decl = _key_decl(desc["keys"][name])
+            self.ann[("argkind", id(node), name)] = decl["type"]
+            t = self.scalar(a, scope, "a key")
+            unit = decl_unit(decl["unit"], lambda _: None) if decl["type"] == "number" else None
+            self.expect_arg(t, decl["type"], unit, f"the key {name} of {node['class']}")
+        return Ty("string")
+
+    def is_object(self, node):
+        if node["node"] == "var":
+            return node["name"] in self.lets and self.is_object(self.lets[node["name"]])
+        if node["node"] == "if":
+            return self.is_object(node["then"]) or self.is_object(node["else"])
+        return node["node"] == "object"
+
+    def named_classes(self, node):
+        """The classes a scalar names an object of; empty when its expression does not say."""
+        if node["node"] == "object":
+            return [node["class"]]
+        if node["node"] == "var" and node["name"] in self.linked:
+            return self.linked[node["name"]]
+        if node["node"] == "var" and node["name"] in self.lets:
+            return self.named_classes(self.lets[node["name"]])
+        if node["node"] == "if":
+            a, b = self.named_classes(node["then"]), self.named_classes(node["else"])
+            return a + b if a and b else []
+        if node["node"] in ("var", "read", "dispatch"):
+            return list(_static_classes(node, self.env) or ())
+        return []
+
+    def object_operands(self, args, a, b):
+        """An object is compared with a string (E_FORMULA_METHOD), and when a formula is defined not with a link to
+        other classes only (E_FORMULA_JOIN)."""
+        for node, other in ((args[0], b), (args[1], a)):
+            if node["node"] == "object" and other.kind != "string":
+                fail("E_FORMULA_METHOD", f"an object is compared with a string, not a {other.kind}")
+        if self.defining and (self.is_object(args[0]) or self.is_object(args[1])):
+            x, y = self.named_classes(args[0]), self.named_classes(args[1])
+            if x and y and not set(x) & set(y):
+                fail("E_FORMULA_JOIN", f"a comparison of the key of {' or '.join(x)} with the key of {' or '.join(y)} "
+                     "is never true")
 
     def check_dispatch(self, node, scope):
         if self.lambda_depth:
@@ -1941,6 +2161,8 @@ class Checker:
             return Ty("number", t.unit, zero=t.zero, integer=t.integer, lit=lit)
         if op in CMP:
             a, b = self.scalar(args[0], scope, "a scalar operand"), self.scalar(args[1], scope, "a scalar operand")
+            if op in ("=", "<>"):
+                self.object_operands(args, a, b)
             if {a.kind, b.kind} == {"year", "number"}:  # spec-0.7.3: a bare literal compared with a year is a year
                 self.as_year(b if b.kind == "number" else a, f"comparison {op}")
                 return Ty("boolean")
@@ -2050,6 +2272,8 @@ class Checker:
         if a.is_slice() and b.is_slice():
             if list(a.keys) != list(b.keys) or any(a.keys[k].kind != b.keys[k].kind for k in a.keys):
                 fail("E_FORMULA_JOIN", "slices join on equal open argument names and key types")
+            for k in a.keys:
+                joinable(k, a.keys[k], b.keys[k], f"a slice {op} a slice")
             keys = a.keys
             ea, eb = a.elem, b.elem
         elif a.is_slice():
@@ -2119,7 +2343,8 @@ class Checker:
             if want_kind == "integer":  # spec-0.7.3: an integer key is a number in 1
                 keys[name] = Key("number", ONE, decl["valid"], integer=True)
             else:
-                keys[name] = Key(want_kind, key_unit, decl["valid"])
+                holds = tuple(decl.get("classes", ("",))) if self.defining and want_kind == "string" else ()
+                keys[name] = Key(want_kind, key_unit, decl["valid"], holds=holds)
         if not stored and keys and literal_count and enumeration > LIMIT_ENUMERATION:
             fail("E_FORMULA_UNBOUNDED", f"the slice over {fq} has more than {LIMIT_ENUMERATION} cells")
         returns = sig["returns"]
@@ -2226,6 +2451,8 @@ class Checker:
         s = self.slice_arg(args[0], scope, "at()")
         dim = self.along(node, s, named)
         self.key_value(args[1], s.keys[dim], scope, "at")
+        if args[1]["node"] != "str":  # a link looked up in a plain dimension, or in one of other classes
+            joinable(dim, s.keys[dim], Key("string", None, False, holds=tuple(_static_classes(args[1], self.env) or ())), "at()")
         return self.lookup_result(s, dim)
 
     def b_latest(self, node, scope, args, named):
@@ -2268,6 +2495,7 @@ class Checker:
         for k in b.keys:
             if k not in s.keys or s.keys[k].kind != b.keys[k].kind:
                 fail("E_FORMULA_JOIN", f"{name}(): by's open arguments are open arguments of the slice, of the same type")
+            joinable(k, s.keys[k], b.keys[k], f"{name}()")
         if b.elem.kind in ("boolean", "blob"):
             fail("E_FORMULA_TYPE", f"{name}() needs ordered values in by")
         if b.elem.kind == "number" and b.elem.unit in (VARIES, None):
@@ -2280,6 +2508,74 @@ class Checker:
 
     def b_first_by(self, node, scope, args, named):
         return self._by_check(node, scope, args, "first_by")
+
+    def b_group(self, node, scope, args, named):
+        """15.13 'Groups' (provisional): by's open arguments are open arguments of the slice of the same key type
+        (E_FORMULA_JOIN); the other open arguments are group keys, and the result has them and the key by, of the
+        type and unit of by's values."""
+        s = self.slice_arg(args[0], scope, "group()")
+        b = self.slice_arg(args[1], scope, "group()")
+        for k in b.keys:
+            if k not in s.keys or s.keys[k].kind != b.keys[k].kind:
+                fail("E_FORMULA_JOIN", "group(): by's open arguments are open arguments of the slice, of the same type")
+        if "by" in s.keys and "by" not in b.keys:
+            fail("E_FORMULA_JOIN", "group(): a group key is named by")
+        if b.elem.kind == "blob":
+            fail("E_FORMULA_TYPE", "group(): the values of by are of any type but blob")
+        if b.elem.kind == "number" and b.elem.unit in (VARIES, None):
+            fail("E_FORMULA_UNIT_UNKNOWN", "group(): the unit of by's values varies by member")
+        elem = self.agg_result(args[2]["name"], s.elem)
+        keys = {k: v for k, v in s.keys.items() if k not in b.keys}
+        keys["by"] = Key(b.elem.kind, b.elem.unit if b.elem.kind == "number" else None, False, integer=b.elem.integer)
+        return Ty("slice", elem=elem, keys={k: keys[k] for k in canon.keys_in_order(keys)})
+
+    def b_via(self, node, scope, args, named):
+        """15.13 'Following a recorded link' (provisional): link is a slice of strings, target a read of a stored
+        function with an open argument; the result has the keys of link and the type and unit of target."""
+        if _link_classes(args[0], self.env, self.lets) is None and _hides_classes(args[0], self.env, self.lets):
+            fail("E_FORMULA_JOIN", "via(): the link's expression hides the classes of a recorded link beneath it; "
+                 "use the recorded link itself (a let may bind it)")
+        link = self.slice_arg(args[0], scope, "via()")
+        if link.elem.kind != "string":
+            fail("E_FORMULA_TYPE", "via(): the link is a slice of strings")
+        target = args[1]
+        if target["node"] != "read" or not any(a["node"] in ("open", "range") for a in target["args"].values()):
+            fail("E_FORMULA_PLACEMENT", "the target of via() is a read with an open argument")
+        callee = _pinned(self.env, target["fn_hash"]) if "fn_hash" in target else _callee(self.env, target["fn"])
+        if callee is None:
+            fail("E_FORMULA_UNRESOLVED", f"{target['fn']} has no binding")
+        if callee["code"]["lang"] != "stored":
+            fail("E_FORMULA_UNBOUNDED", f"the target of via(), {target['fn']}, is computed")
+        t = self.check(target, scope)
+        sig = callee["signature"]["args"]
+        classes = _link_classes(args[0], self.env, self.lets)
+        if classes is not None:
+            for c in classes:
+                desc = _class_of(self.env, c)
+                if desc is None:
+                    fail("E_FORMULA_UNRESOLVED", f"{c} has no binding")
+                for k in desc["keys"]:  # exactly: every key of the class is an argument of the target
+                    if k not in target["args"]:
+                        fail("E_FORMULA_JOIN", f"via(): the key {k} of {c} is not an argument of {target['fn']}")
+                for name in target["args"]:
+                    kd = desc["keys"].get(name)
+                    fits = kd is not None and (sig[name]["type"] == "string" if "class" in kd
+                                               else kd["type"] == sig[name]["type"])
+                    if not fits:
+                        fail("E_FORMULA_JOIN", f"via(): {name} of {target['fn']} is not a key of {c} of the same type")
+        else:
+            opened = [n for n, a in target["args"].items() if a["node"] in ("open", "range")]
+            if len(opened) != 1 or sig[opened[0]]["type"] != "string":
+                fail("E_FORMULA_JOIN", "via(): a plain link needs a target with one open string argument")
+            if sig[opened[0]].get("classes"):
+                fail("E_FORMULA_JOIN", "via(): a plain link never equals the key of an object")
+        self.ann[("via", id(node))] = classes
+        return Ty("slice", elem=t.elem, keys=link.keys)
+
+    def b_recorded(self, node, scope, args, named):
+        """15.13 'Whether a value is recorded' (provisional): via's rules, a boolean for each member of the link."""
+        t = self.b_via(node, scope, args, named)
+        return Ty("slice", elem=Ty("boolean"), keys=t.keys)
 
     def b_within(self, node, scope, args, named):
         s = self.slice_arg(args[0], scope, "within()")
@@ -2320,21 +2616,30 @@ class Checker:
         if lam["node"] != "lambda":
             fail("E_FORMULA_TYPE", "the second argument of map() and filter() is a lambda: x -> ...")
         inner = dict(scope)
+        used = set()
         for i, p in enumerate(lam["params"]):
             if p in scope:
                 fail("E_FORMULA_SHADOW", f"{p} is already a name here")
             if i == 0:
                 inner[p] = (s.elem, None)
+                self.linked[p] = list(_link_classes(args[0], self.env, self.lets) or ())
             else:
-                if p not in s.keys:
-                    fail("E_FORMULA_LAMBDA_PARAM", f"{p} is not an open argument of the slice")
-                key = s.keys[p]
+                k = lam.get("keys", {}).get(p, p)
+                if k not in s.keys:
+                    fail("E_FORMULA_LAMBDA_PARAM", f"{k} is not an open argument of the slice")
+                if k in used:
+                    fail("E_FORMULA_LAMBDA_PARAM", f"the open argument {k} is named twice")
+                used.add(k)
+                key = s.keys[k]
+                self.linked[p] = [c for c in key.holds if c]
                 inner[p] = (Ty(key.kind, key.unit if key.kind == "number" else None, integer=key.integer),
                             None)
         self.lambda_depth += 1
         try:
             body = self.scalar(lam["body"], inner, "a scalar result")
         finally:
+            for p in lam["params"]:
+                self.linked.pop(p, None)
             self.lambda_depth -= 1
         if filter_:
             if body.kind != "boolean":
@@ -2726,7 +3031,7 @@ def compile(source, env):
     ast = canonical_ast(source, env)
     checker = Checker(env)
     ty = checker.check_body(ast)
-    return Compiled(ast, ty, checker.inputs, checker.asof_dependent, checker.ann)
+    return Compiled(ast, ty, checker.inputs, checker.asof_dependent, checker.ann, env)
 
 
 def define(name, signature, source, env):
@@ -2745,7 +3050,7 @@ def check_descriptor(descriptor, name, env):
         fail("E_FORMULA_SYNTAX", "not a formula descriptor")
     if "order" not in descriptor["signature"]:
         fail("E_FORMULA_ORDER", "a formula's signature declares its argument order")
-    env = dict(env, name=name, signature=descriptor["signature"])
+    env = dict(env, name=name, signature=descriptor["signature"], stored_body=True)
     body = descriptor["code"]["body"]
     c = compile(body, env)
     if c.body != body:
@@ -3369,7 +3674,31 @@ class Context:
             return getattr(self, "f_" + node["fn"])(node, scope)
         if k == "dispatch":  # spec-0.5.0 (16.6)
             return self.eval_dispatch(node, scope)
+        if k == "object":  # provisional (16.3)
+            return self.eval_object(node, scope)
         raise AssertionError(node)
+
+    def eval_object(self, node, scope):
+        """16.3 'An object as a value': the key encoding (16.5) of the values of its keys. A key not canonical under
+        its rule, or not a key of its class, is E_FORMULA_KEY; an encoding over 1024 bytes is E_FORMULA_RANGE."""
+        classes = _classes(self.c.env)
+        desc, keys = classes[node["class"]], {}
+        for name, a in node["keys"].items():
+            v = typed(self.argval(node, name, self.eval(a, scope)))
+            if "class" in desc["keys"][name]:
+                try:
+                    v = canon.decode_key(v["value"])
+                except canon.DatumeshError as e:
+                    fail("E_FORMULA_KEY", f"the key {name}: {e.detail}")
+            keys[name] = v
+        try:
+            canon.check_key_of_class({"class": node["class"], "keys": keys}, classes)
+        except canon.DatumeshError as e:
+            fail("E_FORMULA_KEY", f"not a key of {node['class']}: {e.detail}")
+        text = canon.encode_key(node["class"], keys)
+        if len(text.encode("utf-8")) > 1024:
+            fail("E_FORMULA_RANGE", "a string is at most 1024 bytes")
+        return ("string", text)
 
     def eval_dispatch(self, node, scope):
         # spec-0.5.0 (answer 5): a value that is not the key of an object of a class in the set is a
@@ -3763,6 +4092,84 @@ class Context:
     def f_first_by(self, node, scope):
         return self._by(node, scope, False)
 
+    def f_group(self, node, scope):
+        """15.13 'Groups' (provisional). Each member of the slice joins the member of by with the same values for
+        by's open arguments (E_FORMULA_ABSENT without one); a group is the members with one value of by and of each
+        other key; its value is the aggregate of its members' values in key order. Charged n, and for a median n
+        times the bit length of n, besides the two reads."""
+        s = self.mat(self.eval(node["args"][0], scope))
+        b = self.mat(self.eval(node["args"][1], scope))
+        name = node["args"][2]["name"]
+        n = len(s.members)
+        self.world.charge(n * (max(1, n.bit_length()) if name == "median" else 1))
+        by_value = {_tuple_key(b.kinds, key): v for key, v in b.members}
+        pos = [s.keys.index(k) for k in b.keys]
+        rkeys = self.ty(node).keys
+        names = list(rkeys)
+        kinds = [("integer" if rkeys[k].integer else rkeys[k].kind) if k == "by" else s.kinds[s.keys.index(k)]
+                 for k in names]
+        groups = {}
+        for key, value in s.members:  # key order
+            bv = by_value.get(_tuple_key(b.kinds, tuple(key[i] for i in pos)))
+            if bv is None:
+                fail("E_FORMULA_ABSENT", "a member of the slice has no member of by")
+            gk = tuple(bv[1] if k == "by" else key[s.keys.index(k)] for k in names)
+            if "by" in names:
+                kinds[names.index("by")] = bv[0]
+            groups.setdefault(_tuple_key(kinds, gk), (gk, []))[1].append(value)
+        members = [(gk, aggregate(name, values)) for _, (gk, values) in sorted(groups.items(), key=lambda kv: kv[0])]
+        return Mat(names, kinds, members, self.ty(node).elem)
+
+    def f_recorded(self, node, scope):
+        return self.f_via(node, scope, True)
+
+    def f_via(self, node, scope, recorded=False):
+        """15.13 'Following a recorded link' (provisional). The target is read once, as a whole, and indexed by its
+        keys; each distinct value of the link is decoded once. A member of the link without a member of the target
+        is E_FORMULA_ABSENT. Charged one for each member of the link, besides the two reads."""
+        link = self.mat(self.eval(node["args"][0], scope))
+        ref = self.eval(node["args"][1], scope)
+        bound = {n: p[1] for n, p in ref.pattern.items() if p[0] == "val"}
+        t = self.read_slice(ref)
+        self.world.charge(len(link.members))
+        classes = self.c.ann[("via", id(node))]
+        index = {_tuple_key(t.kinds, key): v for key, v in t.members}
+
+        def norm(kind):
+            return "number" if kind in NUMERIC else kind
+
+        def value_of(keys, name):
+            v = keys.get(name)
+            if v is None:
+                fail("E_FORMULA_DISPATCH_KEY", f"the key has no {name}")
+            return ("string", canon.encode_decoded(v)) if "class" in v else untyped(v)
+
+        seen, members = {}, []
+        for key, v in link.members:
+            text = v[1]
+            if text not in seen:
+                if classes is None:
+                    join = (text,)
+                else:
+                    try:
+                        decoded = canon.decode_key(text)
+                    except canon.DatumeshError as e:
+                        fail("E_FORMULA_DISPATCH_KEY", f"the link's value is not an object key (16.5): {e.detail}")
+                    if decoded["class"] not in classes:
+                        fail("E_FORMULA_DISPATCH_KEY", f"{decoded['class']} is not among the classes {classes}")
+                    other = False
+                    for name, want in bound.items():  # a key the target binds to another value: no member
+                        got = value_of(decoded["keys"], name)
+                        if norm(got[0]) != norm(want[0]) or sort_key(got[0], got[1]) != sort_key(want[0], want[1]):
+                            other = True
+                    join = tuple(value_of(decoded["keys"], name)[1] for name in t.keys)
+                found = None if classes is not None and other else index.get(_tuple_key(t.kinds, join))
+                if found is None and not recorded:
+                    fail("E_FORMULA_ABSENT", f"no member of the target for {text}")
+                seen[text] = found
+            members.append((key, ("boolean", seen[text] is not None) if recorded else seen[text]))
+        return Mat(link.keys, link.kinds, members, self.ty(node).elem)
+
     def f_nearest(self, node, scope):
         m, dim, x, bound = self._metric(node, scope, True, True)
 
@@ -3820,7 +4227,7 @@ class Context:
             inner = dict(scope)
             inner[lam["params"][0]] = v
             for p in lam["params"][1:]:
-                i = m.keys.index(p)
+                i = m.keys.index(lam.get("keys", {}).get(p, p))
                 inner[p] = (m.kinds[i], key[i])
             r = self.eval(lam["body"], inner)
             if filter_:
