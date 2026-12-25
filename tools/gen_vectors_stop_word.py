@@ -63,6 +63,8 @@ define("plain", "10 / data.example.org/state(k: k)")
 define("above", "@line(k: k) + 1")
 define("total", "sum(@line(k: *))", {})
 define("plain_total", "sum(@plain(k: *))", {})
+B = "books.example.org/closed"  # a function of another host, which stops
+OF_B = F.define(B, sig(LISTED, ONE), 'if k = 2 then stop("The books of this period are open") else k', {"functions": {}, "aliases": {}})
 define("in_order", 'if data.example.org/state(k: 1) = 2 then stop("The first line is not in order") else 0', {})
 define("empty", "max(data.example.org/state(k: [8..9]))")
 
@@ -105,8 +107,9 @@ def body(name, description, source, printed=None, ret=ONE, args=K, error=None):
 def value(name, description, source, receipts, want=None, fuel_used=None, known=None, tx=None, lineage=None, error=None, stop=None,
           fuel=None):
     """The cell q() with this body. want: its value; stop: (the cell that stops, the text)."""
-    d = F.define(Q, sig({}, ONE), full(source), {"functions": FUNCTIONS, "aliases": {}})
-    world = {"functions": {n: {"bound": BOUND, "descriptor": x} for n, x in list(FUNCTIONS.items()) + [(Q, d)]},
+    functions = dict(FUNCTIONS, **({B: OF_B} if B in source else {}))
+    d = F.define(Q, sig({}, ONE), full(source), {"functions": functions, "aliases": {}})
+    world = {"functions": {n: {"bound": BOUND, "descriptor": x} for n, x in list(functions.items()) + [(Q, d)]},
              "receipts": receipts}
     fields = {"world": world, "cell": {"args": {}, "fn": Q}, "asof": ASOF}
     if fuel is not None:
@@ -177,6 +180,8 @@ value("otherwise-list-above", "Nor over a cell that holds the list.", "otherwise
       stop=SECOND)
 value("over", "Nor over a list of recorded keys.", "otherwise(sum(over(@line(k: *), data.example.org/state(k: *))), 7)", states("1", "2", "1"),
       error="E_FORMULA_STOP", stop=SECOND)
+value("other-host", "The cell is another host's: its text and its call are passed on as they are.", f"otherwise(sum({B}(k: *)), 7)", [],
+      error="E_FORMULA_STOP", stop=(f"{B}(k: 2)", "The books of this period are open"))
 value("two-stops", "Of two stops in a list the first in key order.", "sum(@line(k: *))", states("2", "1", "2"), error="E_FORMULA_STOP",
       stop=("@line(k: 1)", NOT_IN_ORDER))
 value("after-fault", "Line 1 divides by zero, line 2 stops: the fault does not hide the stop.", "otherwise(sum(@line(k: *)), 7)",
@@ -222,6 +227,8 @@ envelope("cell", "not_covered with the text, and the cell whose formula stopped.
          {"fault": "E_FORMULA_STOP", "outcome": "not_covered", "stop": {"cell": CALL, "text": TEXT}})
 envelope("text-alone", "The text alone: a stop in a formula that is no cell.",
          {"fault": "E_FORMULA_STOP", "outcome": "not_covered", "stop": {"text": TEXT}})
+envelope("cell-of-another-host", "A formula here read a cell of another mesh, which answered with a stop (9.6).",
+         {"fault": "E_FORMULA_STOP", "outcome": "not_covered", "stop": {"cell": f"{B}(k: 2)", "text": "The books of this period are open"}})
 envelope("text-longest", "1024 bytes.", {"fault": "E_FORMULA_STOP", "outcome": "not_covered", "stop": {"text": "é" * 512}})
 envelope("missing", "The text always comes with the fault.", {"fault": "E_FORMULA_STOP", "outcome": "not_covered"}, "E_ENVELOPE")
 envelope("other-fault", "And with no other.", {"fault": "E_FORMULA_ABSENT", "outcome": "not_covered", "stop": {"text": TEXT}}, "E_ENVELOPE")
