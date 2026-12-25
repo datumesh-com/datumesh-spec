@@ -2998,7 +2998,7 @@ ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
                                                                "superseded_by")),
     # mesh and name: with E_LISTED_ELSEWHERE only (spec-0.7.1, S1)
     "not_covered": (("outcome",), ("error", "fault", "fn_hash", "mesh", "name", "reason", "receipt", "resolved",
-                                   "shadows", "trust")),
+                                   "shadows", "stop", "trust")),
     "unlicensed": (("outcome",), ("fn_hash", "resolved", "shadows")),
     "payment_required": (("outcome", "quote"), ("fn_hash", "resolved", "shadows")),
     "rate_limited": (("outcome", "retry_after_seconds"), ("fn_hash",)),
@@ -3054,6 +3054,7 @@ def _is_instant(text):
 FORMULA_FAULTS = ("E_FORMULA_DIV_ZERO", "E_FORMULA_DOMAIN", "E_FORMULA_RANGE", "E_FORMULA_EMPTY",
                   "E_FORMULA_ABSENT", "E_FORMULA_FUTURE",
                   "E_FORMULA_KEY", "E_FORMULA_DISPATCH_KEY")  # spec-0.5.0: Q6 b, answer 5
+FORMULA_STOP = "E_FORMULA_STOP"  # provisional: a formula that stops (15.12), the one fault that comes with a member, stop
 
 
 def _seconds(value):
@@ -3253,8 +3254,18 @@ def _check_envelope_members(env, members=None):
     if "superseded_by" in env:
         _shape_str(env, "superseded_by", "$")
         check_hex(env["superseded_by"], 64, "$.superseded_by")
-    if "fault" in env and env["fault"] not in FORMULA_FAULTS + (WHATIF_FAULT,):
+    if "fault" in env and env["fault"] not in FORMULA_FAULTS + (FORMULA_STOP, WHATIF_FAULT):
         fail("E_ENVELOPE", "fault is a formula evaluation fault code (SPEC 15.11) or E_WHATIF_NO_SOLUTION", "$.fault")
+    if (env.get("fault") == FORMULA_STOP) != ("stop" in env):  # provisional (5.5)
+        fail("E_ENVELOPE", "stop is present exactly with the fault E_FORMULA_STOP", "$.stop")
+    if "stop" in env:
+        s = env["stop"]
+        _shape_object(s, ("text",), ("cell",), "$.stop")
+        for k in s:
+            _shape_str(s, k, "$.stop")
+            if s[k] == "":
+                fail("E_ENVELOPE", f"{k} must not be empty", f"$.stop.{k}")
+        check_text(s["text"], "$.stop.text", "summary")
     if "trust" in env and env["trust"] not in TRUST:
         fail("E_ENVELOPE", f"trust is one of {', '.join(TRUST)}", "$.trust")
     if "next" in env:
@@ -4432,6 +4443,8 @@ def check_vector(vec):
             problems.append(f"expected {vec['error']}, got {got.get('detail', 'success')}")
         elif "token" in vec and got.get("token") != vec["token"]:
             problems.append(f"token: expected {vec['token']!r}, got {got.get('token')!r}")
+        elif "stop" in vec and got.get("stop") != vec["stop"]:  # provisional: the text, and the cell that stopped
+            problems.append(f"stop: expected {vec['stop']!r}, got {got.get('stop')!r}")
     return problems
 
 

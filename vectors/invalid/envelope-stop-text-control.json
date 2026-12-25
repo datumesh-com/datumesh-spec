@@ -1,0 +1,13 @@
+{
+  "id": "invalid/envelope-stop-text-control",
+  "kind": "envelope",
+  "description": "stop: The string rules (3.5), as for a withdrawal's reason.",
+  "valid": false,
+  "input": "{\"fault\": \"E_FORMULA_STOP\", \"outcome\": \"not_covered\", \"stop\": {\"text\": \"one\\ntwo\"}}",
+  "status": 404,
+  "keys": {},
+  "request": {
+    "cell_id": "f3d317bcf19ebe4e2fdd4a1978ecbe904a33abd3398c48e6d9b8e79e13209a14"
+  },
+  "error": "E_ENVELOPE"
+}

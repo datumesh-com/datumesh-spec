@@ -55,8 +55,9 @@ FAULT_CODES = ("E_FORMULA_DIV_ZERO", "E_FORMULA_DOMAIN", "E_FORMULA_RANGE", "E_F
                # spec-0.5.0: a computed key not canonical under its argument's rule (Q6 b), a value
                # outside the dispatch set (answer 5). E_FORMULA_KEY is also a define-time code.
                "E_FORMULA_KEY", "E_FORMULA_DISPATCH_KEY")
+STOP = "E_FORMULA_STOP"  # provisional (15.12 'A formula that stops'): a fault too, with its text; nothing catches it
 # Other evaluation outcomes: no value for missing data, and failures of the evaluation itself.
-EVAL_CODES = FAULT_CODES + ("E_FORMULA_NOT_COVERED", "E_FORMULA_BUDGET", "E_FORMULA_CYCLE", "E_FORMULA_DEPTH",
+EVAL_CODES = FAULT_CODES + (STOP, "E_FORMULA_NOT_COVERED", "E_FORMULA_BUDGET", "E_FORMULA_CYCLE", "E_FORMULA_DEPTH",
                              "E_FORMULA_BLOB_UNAVAILABLE")  # spec-0.4.2: text_of without the content
 CODES = tuple(dict.fromkeys(DEFINE_CODES + EVAL_CODES))  # E_FORMULA_KEY is both (spec-0.5.0)
 CATCHABLE = ("E_FORMULA_EMPTY", "E_FORMULA_ABSENT")
@@ -71,13 +72,14 @@ def _no_value(e):
     """A fault or E_FORMULA_NOT_COVERED: the cell has no value, memoized as a property of the cell. A
     define-time code raised at evaluation (a rebound callee, 15.8) is the mesh's failure, even
     E_FORMULA_KEY, which since spec-0.5.0 is also a fault."""
-    return e.code in FAULT_CODES + ("E_FORMULA_NOT_COVERED",) and not getattr(e, "define_time", False)
+    return e.code in FAULT_CODES + (STOP, "E_FORMULA_NOT_COVERED") and not getattr(e, "define_time", False)
 
 
 class FormulaError(Exception):
     def __init__(self, code, detail="", token=None):
         assert code in CODES or code in CLASS_CODES or code in REQUEST_CODES, code
         self.code, self.detail, self.token = code, detail, token
+        self.stop = None  # E_FORMULA_STOP: {"cell": the call of the cell that stopped, "text"}
         super().__init__(f"{code}: {detail}")
 
 
@@ -152,6 +154,7 @@ BUILTINS.update({
     "scan": (("slice", "aggregate"), ("along",), False),
     "window": (("slice", "n", "aggregate"), ("along",), False),
     "otherwise": (("x", "fallback"), (), False),
+    "stop": (("text",), (), False),  # provisional (15.12): no value, and nothing catches it
     "asof": ((), ("cell", "at"), False),
     "versions": (("cell", "from", "to"), (), False),
     "abs": (("x",), (), False),
@@ -1979,6 +1982,7 @@ class Checker:
         self.lambda_depth = 0
         self.ann = {}
         self.linked = {}  # lambda parameter that holds object keys -> the classes they may be of
+        self.may_stop = set()  # ids of the nodes where stop() may stand (15.7, provisional)
         self.lets = {}  # let name -> its value's node (a name is bound once: no shadowing)
         self.defining = not (env.get("evaluating") or env.get("stored_body"))  # 15.13: a stored body joins as it did
 
@@ -1995,9 +1999,12 @@ class Checker:
         return scope
 
     def check_body(self, ast):
+        self.may_stop.add(id(ast))
         ty = self.check(ast, self.own_scope())
         returns = self.sig["returns"]
         rtype = returns if isinstance(returns, str) else returns["type"]
+        if ty.kind == "stop":  # a function that always stops: of the type it declares
+            return decl_ty(rtype, lambda: decl_unit(returns["unit"], lambda a: "arg:" + a))
         if isinstance(returns, dict) and "classes" in returns:
             returns = rtype  # spec-0.5.0: an object key is a string
         if ty.is_slice():
@@ -2024,6 +2031,9 @@ class Checker:
 
     def check(self, node, scope):
         ty = self._check(node, scope)
+        if ty.kind == "stop" and id(node) not in self.may_stop:
+            fail("E_FORMULA_PLACEMENT", "stop() is a whole body, a branch of if, the body of a let or the fallback of "
+                 "otherwise()")
         self.ann[id(node)] = ty
         return ty
 
@@ -2057,11 +2067,14 @@ class Checker:
                 vty = Ty(vty.kind, vty.unit, zero=vty.zero)
             inner = dict(scope)
             inner[name] = (vty, self.unit_atom(node["value"], scope))
+            if id(node) in self.may_stop:
+                self.may_stop.add(id(node["body"]))
             return self.check(node["body"], inner)
         if k == "if":
             c = self.scalar(node["cond"], scope)
             if c.kind != "boolean":
                 fail("E_FORMULA_TYPE", "an if condition is a boolean")
+            self.may_stop |= {id(node["then"]), id(node["else"])}
             t = self.scalar(node["then"], scope, "a scalar branch")
             e = self.scalar(node["else"], scope, "a scalar branch")
             return self.merge(t, e, "the branches of if")
@@ -2190,6 +2203,9 @@ class Checker:
         self.ann[id(t.lit)] = Ty("year")
 
     def merge(self, a, b, what):
+        if "stop" in (a.kind, b.kind):  # provisional (15.7): a stop is of the type and unit of the other branch
+            t = b if a.kind == "stop" else a
+            return Ty(t.kind, t.unit, zero=t.zero, integer=t.integer)
         if a.kind == "year" and b.kind == "number":  # spec-0.7.3: a bare literal as a year
             self.as_year(b, what)
             return Ty("year")
@@ -2835,7 +2851,14 @@ class Checker:
             result = Ty("number", BARE, zero=merged.zero)
         return result
 
+    def b_stop(self, node, scope, args, named):
+        if args[0]["node"] != "str" or args[0]["value"] == "":
+            fail("E_FORMULA_ENUM", "the text of stop() is a string literal, and not empty")
+        self.ann[id(args[0])] = Ty("string")
+        return Ty("stop")
+
     def b_otherwise(self, node, scope, args, named):
+        self.may_stop.add(id(args[1]))
         a = self.scalar(args[0], scope)
         b = self.scalar(args[1], scope)
         return self.merge(a, b, "otherwise()")
@@ -3518,6 +3541,22 @@ class World:
                     return d
         return None
 
+    def can_stop(self, fq, asof):
+        """Provisional (15.12): whether a function can stop: its body has a stop(), or it reads a function that can, by
+        name (any function bound to it at or before asof) or by hash."""
+        todo, seen = [d for bound, d, _ in self._bindings.get(fq, ()) if bound <= asof], set()
+        while todo:
+            d = todo.pop()
+            if id(d) in seen or d["code"]["lang"] != "formula":
+                continue
+            seen.add(id(d))
+            tokens = tokenize(d["code"]["body"])
+            if any(t.kind == "WORD" and t.text == "stop" and u.text == "(" for t, u in zip(tokens, tokens[1:])):
+                return True
+            todo += [x for x in (self.descriptor_by_hash(t.pin) for t in tokens if t.pin) if x is not None]
+            todo += [x for n in d["inputs"] for bound, x, _ in self._bindings.get(n, ()) if bound <= asof]
+        return False
+
     def answer_pinned(self, fq, fn_hash, args, asof):
         """A pinned read: the cell of the function with that hash, under the name read (16.3)."""
         d = self.descriptor_by_hash(fn_hash)
@@ -3623,6 +3662,8 @@ class World:
             try:
                 value = ctx.eval(compiled.ast, scope)
             except FormulaError as e:
+                if e.stop is not None and "cell" not in e.stop:
+                    e.stop["cell"] = canon._canonical_call(fq, None, args, None)
                 # A fault holds from the faulted evaluation's latest input asof and binding start
                 # (8.2 rule 2, spec-0.4.1): a reader that catches it counts that among its candidates.
                 if _no_value(e) and getattr(e, "known", None) is None:
@@ -3991,6 +4032,9 @@ class Context:
                 world.receipts[a.hash] = a.text
                 members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
         else:
+            # Provisional (15.12): where a member can stop, all are looked at before an ordinary fault makes the read
+            # absent, so that no fault hides a stop.
+            absent, stops = None, None
             for combo in self.enumerate(descriptor, pattern, keys, kinds) if combos is None else combos:
                 args = {}
                 for n, p in pattern.items():
@@ -4000,13 +4044,21 @@ class Context:
                 try:
                     a = world.answer(ref.fq, args, self.A)
                 except FormulaError as e:
-                    if _no_value(e):
-                        self.faulted(e)
+                    if e.code == STOP or not _no_value(e):
+                        raise
+                    self.faulted(e)
+                    if absent is None:
                         absent = FormulaError("E_FORMULA_ABSENT", f"a member of the slice over {ref.fq} has no value")
                         absent.known = getattr(e, "known", None)
+                        stops = world.can_stop(ref.fq, self.A)
+                    if not stops:
                         raise absent from None
-                    raise
+                    continue
                 members.append((tuple(combo), a))
+            if absent is not None:  # it rests on every member: each has been seen not to stop
+                self.fault_known += [a.asof for _, a in members]
+                absent.known = self.known()
+                raise absent
         members.sort(key=lambda m: _tuple_key(kinds, m[0]))
         world.charge(1 + len(members))
         hashes = [a.hash for _, a in members]
@@ -4430,6 +4482,12 @@ class Context:
 
     def f_window(self, node, scope):
         return self.f_scan(node, scope)
+
+    def f_stop(self, node, scope):
+        text = node["args"][0]["value"]  # a literal: not an evaluated node
+        e = FormulaError(STOP, text)
+        e.stop = {"text": text}
+        raise e
 
     def f_otherwise(self, node, scope):
         try:
@@ -5017,7 +5075,7 @@ def year_fraction(a, b, convention):
 # ---------------------------------------------------------------------------
 # Vectors (SPEC 11): kinds formula, formula-eval and excel.
 
-assert FAULT_CODES == canon.FORMULA_FAULTS
+assert FAULT_CODES == canon.FORMULA_FAULTS and STOP == canon.FORMULA_STOP
 
 
 def world_of(spec, fuel=10_000_000):
@@ -5065,6 +5123,8 @@ def run_vector(vec):
         out = {"error": e.code, "detail": str(e)}
         if e.token is not None:
             out["token"] = e.token
+        if e.stop is not None:
+            out["stop"] = e.stop
         return out
 
 

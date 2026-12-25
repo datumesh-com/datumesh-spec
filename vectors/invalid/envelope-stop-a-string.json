@@ -1,0 +1,13 @@
+{
+  "id": "invalid/envelope-stop-a-string",
+  "kind": "envelope",
+  "description": "stop: An object, not a string.",
+  "valid": false,
+  "input": "{\"fault\": \"E_FORMULA_STOP\", \"outcome\": \"not_covered\", \"stop\": \"The books do not balance: ask difference\"}",
+  "status": 404,
+  "keys": {},
+  "request": {
+    "cell_id": "f3d317bcf19ebe4e2fdd4a1978ecbe904a33abd3398c48e6d9b8e79e13209a14"
+  },
+  "error": "E_ENVELOPE"
+}

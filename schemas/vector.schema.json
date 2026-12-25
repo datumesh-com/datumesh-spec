@@ -319,6 +319,25 @@
         "E_INPUT_SUPERSEDED"
       ]
     },
+    "stop": {
+      "description": "Provisional: for E_FORMULA_STOP (SPEC.md 15.12), the call of the cell whose formula stopped and the text of the stop.",
+      "type": "object",
+      "required": [
+        "cell",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "token": {
       "type": "string",
       "description": "For E_FORMULA_FORBIDDEN: the forbidden name as written."

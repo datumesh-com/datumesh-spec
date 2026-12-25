@@ -1,0 +1,13 @@
+{
+  "id": "invalid/envelope-stop-other-member",
+  "kind": "envelope",
+  "description": "stop: cell and text, nothing else.",
+  "valid": false,
+  "input": "{\"fault\": \"E_FORMULA_STOP\", \"outcome\": \"not_covered\", \"stop\": {\"at\": \"2026-02-01T00:00:00.000000Z\", \"text\": \"The books do not balance: ask difference\"}}",
+  "status": 404,
+  "keys": {},
+  "request": {
+    "cell_id": "f3d317bcf19ebe4e2fdd4a1978ecbe904a33abd3398c48e6d9b8e79e13209a14"
+  },
+  "error": "E_ENVELOPE"
+}

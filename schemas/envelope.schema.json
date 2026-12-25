@@ -226,7 +226,7 @@
       ]
     },
     "fault": {
-      "description": "For not_covered only (spec-0.4.0): the formula evaluation fault that gave the cell no value (SPEC.md 5.5, 15.11). Since spec-0.6.0, E_WHATIF_NO_SOLUTION is the fault of a whatif request with solve (5.9), not a formula fault.",
+      "description": "For not_covered only (spec-0.4.0): the formula evaluation fault that gave the cell no value (SPEC.md 5.5, 15.11). Since spec-0.6.0, E_WHATIF_NO_SOLUTION is the fault of a whatif request with solve (5.9), not a formula fault. Provisional: E_FORMULA_STOP, a formula that stops, with stop (15.12).",
       "enum": [
         "E_FORMULA_DIV_ZERO",
         "E_FORMULA_DOMAIN",
@@ -236,8 +236,28 @@
         "E_FORMULA_FUTURE",
         "E_FORMULA_KEY",
         "E_FORMULA_DISPATCH_KEY",
+        "E_FORMULA_STOP",
         "E_WHATIF_NO_SOLUTION"
       ]
+    },
+    "stop": {
+      "description": "Provisional (SPEC.md 5.5, 15.12): with the fault E_FORMULA_STOP only, and required with it: the text of the stop that was reached, and the call of the cell whose formula stopped. Its characters (3.5) and its length in UTF-8 bytes are checked beyond the schema.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
     },
     "resolved": {
       "description": "spec-0.5.0 (16.7): what a short call resolved: the full canonical call, each resolution, the alias snapshot's instant. Since the classes round: a chain resolution (K10); a literal default's to is its lexical value (K13).",
@@ -552,6 +572,7 @@
           "receipt",
           "resolved",
           "shadows",
+          "stop",
           "trust",
           "mesh",
           "name"
@@ -632,6 +653,30 @@
                     "name"
                   ]
                 }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fault"
+            ],
+            "properties": {
+              "fault": {
+                "const": "E_FORMULA_STOP"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "stop"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "stop"
               ]
             }
           }
