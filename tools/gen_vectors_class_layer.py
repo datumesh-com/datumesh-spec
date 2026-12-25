@@ -9,7 +9,7 @@ give. Every figure and every code is also stated here by hand, from the text, an
     python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
-{"formula", "signature"}), `name` its name, `env` what the definer knows; `methods` are the functions define makes,
+{"formula", "signature"}, optionally with "applies_from"), `name` its name, `env` what the definer knows; `methods` are the functions define makes,
 `rebuilt_from` the parent's method of each it did not write (16.3, 16.8), `flattened` and `class_hash` as in a `class` vector.
 """
 
@@ -156,10 +156,13 @@ def cell(name, description, b, fn, want, args, error=None, extra=()):
 # ---------------------------------------------------------------------------
 # 16.3: an override reaches the parent's formulas; super; reserved names; circles; a final parent.
 
-def define(name, description, b, cls, methods, parent="p", error=None, bodies=None, rebuilt=None, keys=(), **more):
-    """A `subclass` vector. `methods`: a hash, or (source, args, returns). `bodies` and `rebuilt` are stated by hand."""
+def define(name, description, b, cls, methods, parent="p", error=None, bodies=None, rebuilt=None, keys=(),
+           from_day=None, **more):
+    """A `subclass` vector. `methods`: a hash, or (source, args, returns); `from_day`: the day one applies from. `bodies` and `rebuilt` are stated by hand."""
     ms = {m: v if isinstance(v, str) else {"formula": b.full(v[0]), "signature": sig(v[1], *v[2:])}
           for m, v in methods.items()}
+    for m, d in (from_day or {}).items():
+        ms[m]["applies_from"] = d
     source = dict({"keys": dict(keys), "methods": ms, "order": [k for k, _ in keys], "steward": STEWARD,
                    "parent": canon.class_hash(b.cl[f"{H}/{parent}"])}, **more)
     env = {"aliases": {}, "classes": b.cl, "functions": b.fn, "descriptors": getattr(b, "loose", [])}
@@ -319,6 +322,54 @@ b = define("circle-that-changes", "up reads down a day later, and down reads up 
            rebuilt={})
 cell("circle-that-changes", "It comes back to the same cell: a cycle, found when it is evaluated.", b, "s/up", None,
      {"account": text("k"), "day": day("2026-01-03")}, error="E_FORMULA_CYCLE")
+
+# 16.3, an override that applies from a day.
+VD = [("account", S), ("day", VIEW)]
+
+
+def dated():
+    """accounts(), with `day` marked view."""
+    b = Books().stored("p/moves", VD)
+    b.formula("p/balance", "if day <= 2026-01-01 then @p/moves(account: account, day: day) else "
+              "@p/balance(account: account, day: day - 1 d) + @p/moves(account: account, day: day)", VD)
+    b.formula("p/late", "@p/balance(account: account, day: day - 3 d)", VD)
+    b.cls("p", [("account", SK)], ["balance", "late", "moves"])
+    for i, v in enumerate(MOVES, 1):
+        b.put("p/moves", num(v), account=text("k"), day=day(f"2026-01-0{i}"))
+    return b
+
+
+OWN = {"balance": ("super.balance(day) + 10", VD)}
+b = define("applies-from", "S's balance applies from 3 January: before it, the parent's as S sees it. One comparison, in S's own "
+           "balance; those that read it need none.", dated(), "s", OWN, from_day={"balance": "2026-01-03"},
+           bodies={"balance": "if day < 2026-01-03 then @s/super_balance(account: account, day: day) else "
+                              "@s/super_balance(account: account, day: day) + 10",
+                   "super_balance": balance_of("s/balance", "p"), "late": "@s/balance(account: account, day: day - 3 d)"},
+           rebuilt={"super_balance": "p/balance", "late": "p/late"})
+days("applies-from", b, "s/balance", (100, 150, 140, 180, 230))
+days("applies-from-another-day", b, "s/late", (100, 150), 4)
+b = define("applies-from-two-levels", "T's balance applies from 5 January, over S's from the 3rd.", b, "t",
+           {"balance": ("super.balance(day) + 1", VD)}, parent="s", from_day={"balance": "2026-01-05"},
+           bodies={"balance": "if day < 2026-01-05 then @t/super_balance(account: account, day: day) else "
+                              "@t/super_balance(account: account, day: day) + 1",
+                   "super_balance": "if day < 2026-01-03 then @t/super_super_balance(account: account, day: day) else "
+                                    "@t/super_super_balance(account: account, day: day) + 10",
+                   "super_super_balance": balance_of("t/balance", "p"),
+                   "late": "@t/balance(account: account, day: day - 3 d)"},
+           rebuilt={"super_balance": "s/balance", "super_super_balance": "p/balance", "late": "s/late"})
+days("applies-from-two-levels", b, "t/balance", (180, 231), 4)
+b = define("applies-from-recorded", "An override of a recorded method: the parent's record before the day.", dated(), "s",
+           {"moves": ("0", VD)}, from_day={"moves": "2026-01-04"},
+           bodies={"moves": f"if day < 2026-01-04 then @p/moves@{h(dated().fn[H + '/p/moves'])}(account: account, day: day) else 0",
+                   "balance": balance_of("s/balance", "s"), "late": "@s/balance(account: account, day: day - 3 d)"},
+           rebuilt={"balance": "p/balance", "late": "p/late"})
+days("applies-from-recorded", b, "s/balance", (130,), 5)
+define("applies-from-no-marked-argument", "The day is compared with an argument marked view, and there is none.", accounts(), "s",
+       TEN, from_day={"balance": "2026-01-03"}, error="E_CLASS_METHOD")
+define("applies-from-not-a-day", "The argument is a date, and 2026-01 is none.", dated(), "s", OWN, from_day={"balance": "2026-01"},
+       error="E_CLASS_METHOD")
+define("applies-from-no-parent-method", "A method the parent does not have applies from no day.", dated(), "s",
+       {"next": ("1", VD)}, from_day={"next": "2026-01-03"}, error="E_FORMULA_METHOD")
 
 # ---------------------------------------------------------------------------
 # 7: the view mark.

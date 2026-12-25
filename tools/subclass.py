@@ -218,7 +218,7 @@ class Define:
             if split(m)[0]:
                 fail("E_CLASS_MEMBER", "names beginning with super_ are reserved (16.3)", m)
         self.given = {m: v for m, v in written.items() if isinstance(v, str)}
-        formulas = {m: v for m, v in written.items() if not isinstance(v, str)}
+        formulas = {m: self.applying_from(m, v) for m, v in written.items() if not isinstance(v, str)}
         inherited = {m for m, h in self.given.items() if h == self.method(0, m)}
         self.bodies, self.own, self.reached = {}, set(), set()
         if any(self.method(0, m) and m not in inherited for m in written):
@@ -282,6 +282,25 @@ class Define:
         flat = self.define(made)
         return {"methods": made, "flattened": flat, "rebuilt_from": rebuilt_from}
 
+    def applying_from(self, m, v):
+        """An override with a day it applies from (16.3): super.m for an earlier day of the argument marked view."""
+        if "applies_from" not in v:
+            return v
+        args, day = v["signature"]["args"], v["applies_from"]
+        marked = [k for k in args if args[k].get("view") and args[k]["type"] in ("date", "month", "year")]
+        if len(marked) != 1:
+            fail("E_CLASS_METHOD", "applies_from needs exactly one argument marked view that is a day", m)
+        ty = args[marked[0]]["type"]
+        try:
+            canon.check_lexical(ty, day, "$")
+        except canon.DatumeshError:
+            fail("E_CLASS_METHOD", f"applies_from {day} is no {ty}", m)
+        F.parse(v["formula"])
+        day = {"date": day, "month": f"month_of({day}-01)", "year": f"year_of({day}-01-01)"}[ty]
+        keys = (self.up[0][1]["order"] if self.up else []) + self.source["order"]
+        given = ", ".join(f"{k}: {k}" for k in args if k not in keys)
+        return dict(v, formula=f"if {marked[0]} < {day} then super.{m}({given}) else (\n{v['formula']}\n)")
+
     def check_final(self):
         parent = self.up[0][1] if self.up else {}
         closed = {m for m in parent.get("methods", {}) if "final" in parent and m not in parent.get("open", [])}
@@ -323,7 +342,10 @@ def define_subclass(name, source, env):
 
 
 def run_vector(vec):
-    got = define_subclass(vec["name"], canon.parse_json(canon.vector_input(vec)), vec["env"])
+    try:
+        got = define_subclass(vec["name"], canon.parse_json(canon.vector_input(vec)), vec["env"])
+    except F.FormulaError as e:
+        return {"error": e.code, "detail": str(e)}
     return {"flattened": canon.jcs(got["flattened"]).decode(), "class_hash": canon.class_hash(got["flattened"]),
             "rebuilt_from": got["rebuilt_from"],
             "methods": {m: {"body": d["code"]["body"], "fn_hash": canon.function_hash(d), "inputs": d["inputs"]}
