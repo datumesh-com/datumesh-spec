@@ -610,6 +610,51 @@ cells("two-instants", "No asof was sent, and the two say different instants.",
       [OK2[0], items(asof="2024-03-16T09:00:01.000000Z")[1]], "E_ENVELOPE", asof=None)
 
 
+# Lists the overrides do not reach (5.9, provisional): `not_reached`, the form only.
+def lst(**args):
+    return g60.FX_CELL | {"args": dict(g60.FX_CELL["args"], **args)}
+
+
+def by_sid(nrs):
+    return sorted(nrs, key=lambda n: canon.slice_id(n["list"]))
+
+
+def by_cid(cs):
+    return sorted(cs, key=canon.cell_id)
+
+
+L_DATE = lst(date="*")
+L_BASE = lst(base="*")
+N_ONE = {"list": L_DATE, "not_added": [g60.FX_CELL], "not_removed": []}
+N_BASE = {"list": L_BASE, "not_added": [g60.FX_CELL], "not_removed": by_cid([g60.FX_18, g60.GBP_CELL])}
+N_TWO = by_sid([N_ONE, N_BASE])
+
+
+def reach(item, nr):
+    return dict(item, not_reached=nr)
+
+
+cells("not-reached", "One item names a list the overrides do not reach, with a cell not added and nothing not removed; "
+      "the other item has no such member.", [reach(OK2[0], [N_ONE]), OK2[1]], results=[SCENARIO, SCENARIO])
+cells("not-reached-two", "Two lists, in slice-id order, one with a cell not removed.", [reach(OK2[0], N_TWO), OK2[1]],
+      results=[SCENARIO, SCENARIO])
+cells("not-reached-empty-array", "not_reached is a non-empty array.", [reach(OK2[0], []), OK2[1]], "E_ENVELOPE")
+cells("not-reached-both-empty", "A list that names no cell is not stated.",
+      [reach(OK2[0], [dict(N_ONE, not_added=[])]), OK2[1]], "E_ENVELOPE")
+cells("not-reached-missing-array", "Both arrays are present, even when one is empty.",
+      [reach(OK2[0], [{k: v for k, v in N_ONE.items() if k != "not_removed"}]), OK2[1]], "E_ENVELOPE")
+cells("not-reached-unknown-member", "A list not reached has exactly list, not_added and not_removed.",
+      [reach(OK2[0], [dict(N_ONE, note="x")]), OK2[1]], "E_ENVELOPE")
+cells("not-reached-list-order", "The lists are sorted by slice id.", [reach(OK2[0], N_TWO[::-1]), OK2[1]], "E_ENVELOPE")
+cells("not-reached-cell-order", "The cells of a list are sorted by cell id.",
+      [reach(OK2[0], [dict(N_BASE, not_removed=N_BASE["not_removed"][::-1])]), OK2[1]],
+      "E_ENVELOPE")
+cells("not-reached-not-covered", "not_reached stands only beside a scenario.", [reach(FAULT, [N_ONE]), OK2[1]],
+      "E_ENVELOPE")
+cells("item-unknown-member", "An item has no member but not_reached besides its three.",
+      [dict(OK2[0], note="x"), OK2[1]], "E_ENVELOPE")
+
+
 def main():
     for vec in VECTORS:
         path = OUT / f"{vec['id']}.json"
