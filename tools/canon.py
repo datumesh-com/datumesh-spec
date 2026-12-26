@@ -3651,10 +3651,41 @@ def _check_items(batch, keyenv, requests):
     return results
 
 
+def _check_not_reached(lists, path):
+    """The form of an item's `not_reached` (5.9, provisional): the lists the overrides do not reach. What it says is the
+    mesh's statement and is not checked."""
+    if not isinstance(lists, list) or not lists:
+        fail("E_ENVELOPE", "not_reached is a non-empty array", path)
+    ids = []
+    for i, n in enumerate(lists):
+        p = f"{path}[{i}]"
+        if not isinstance(n, dict) or set(n) != {"list", "not_added", "not_removed"}:
+            fail("E_ENVELOPE", "a list not reached is {list, not_added, not_removed}", p)
+        try:
+            check_slice(n["list"], f"{p}.list")
+            if _is_version_slice(n["list"]):
+                fail("E_ENVELOPE", "a list not reached is a slice of cells", f"{p}.list")
+            ids.append(slice_id(n["list"]))
+            for k in ("not_added", "not_removed"):
+                if not isinstance(n[k], list):
+                    fail("E_ENVELOPE", f"{k} is an array of cells", f"{p}.{k}")
+                for j, c in enumerate(n[k]):
+                    check_cell(c, f"{p}.{k}[{j}]")
+                own = [cell_id(c) for c in n[k]]
+                if own != sorted(set(own)):
+                    fail("E_ENVELOPE", "the cells are sorted by cell id, each once", f"{p}.{k}")
+        except DatumeshError as e:
+            fail("E_ENVELOPE", f"not_reached: {e.code}", p)
+        if not n["not_added"] and not n["not_removed"]:
+            fail("E_ENVELOPE", "a list not reached names a cell", p)
+    if ids != sorted(set(ids)):
+        fail("E_ENVELOPE", "the lists are sorted by slice id, each once", path)
+
+
 def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
     """The answer to a whatif request of several cells (5.9, provisional): 200 with a JSON array, one item per cell in
-    request order, each {"envelope", "request", "status"}, its request the text sent; or a refusal of them all, one
-    envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
+    request order, each {"envelope", "request", "status"[, "not_reached"]}, its request the text sent; or a refusal of
+    them all, one envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
     (check_batch), every request having the same overrides and asof; the scenarios state one asof."""
     requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **({} if asof is None else {"asof": asof}))
                 for c in cells]
@@ -3664,11 +3695,15 @@ def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
     if not isinstance(items, list) or len(items) != len(cells):
         fail("E_ENVELOPE", "the answer is an array with one item per cell", "$")
     for i, (item, cell) in enumerate(zip(items, cells)):
-        if not isinstance(item, dict) or set(item) != {"envelope", "request", "status"}:
-            fail("E_ENVELOPE", "an item is {envelope, request, status}", f"$[{i}]")
+        if not isinstance(item, dict) or set(item) - {"not_reached"} != {"envelope", "request", "status"}:
+            fail("E_ENVELOPE", "an item is {envelope, request, status[, not_reached]}", f"$[{i}]")
         if item["request"] != cell["request"]:
             fail("E_ENVELOPE", "an item's request is the text sent, in request order", f"$[{i}].request")
-    results = _check_items(items, keyenv, requests)
+        if "not_reached" in item:
+            if not isinstance(item["envelope"], dict) or item["envelope"].get("outcome") != "scenario":
+                fail("E_ENVELOPE", "not_reached stands only beside a scenario", f"$[{i}].not_reached")
+            _check_not_reached(item["not_reached"], f"$[{i}].not_reached")
+    results = _check_items([{k: v for k, v in item.items() if k != "not_reached"} for item in items], keyenv, requests)
     said = {item["envelope"]["scenario"]["asof"] for item, r in zip(items, results) if r.get("outcome") == "scenario"}
     if len(said) > 1:
         fail("E_ENVELOPE", "the cells of one request are read as of one instant", "$")
