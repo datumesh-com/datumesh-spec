@@ -649,6 +649,8 @@ cells("not-reached-list-order", "The lists are sorted by slice id.", [reach(OK2[
 cells("not-reached-cell-order", "The cells of a list are sorted by cell id.",
       [reach(OK2[0], [dict(N_BASE, not_removed=N_BASE["not_removed"][::-1])]), OK2[1]],
       "E_ENVELOPE")
+cells("not-reached-open-cell", "A cell of not_added is one cell: a slice marker in it is refused.",
+      [reach(OK2[0], [dict(N_ONE, not_added=[lst(date="*")])]), OK2[1]], "E_ENVELOPE")
 cells("not-reached-not-covered", "not_reached stands only beside a scenario.", [reach(FAULT, [N_ONE]), OK2[1]],
       "E_ENVELOPE")
 cells("item-unknown-member", "An item has no member but not_reached besides its three.",

@@ -3671,6 +3671,8 @@ def _check_not_reached(lists, path):
                     fail("E_ENVELOPE", f"{k} is an array of cells", f"{p}.{k}")
                 for j, c in enumerate(n[k]):
                     check_cell(c, f"{p}.{k}[{j}]")
+                    if SLICE in c["args"].values():
+                        fail("E_ENVELOPE", "a member of a list is one cell, not a slice", f"{p}.{k}[{j}]")
                 own = [cell_id(c) for c in n[k]]
                 if own != sorted(set(own)):
                     fail("E_ENVELOPE", "the cells are sorted by cell id, each once", f"{p}.{k}")
