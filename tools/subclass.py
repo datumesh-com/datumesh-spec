@@ -265,22 +265,22 @@ class Define:
         sigs.update({seen_as(*at): self.bodies[at][0] for at in copies})
         for m, body in rewrite.items():
             made[m] = self.compile(m, body, made[m]["signature"], sigs, True)
-        rebuilt_from = {}
+        from_parent = {}
         for m, at in [(m, (0, m)) for m in self.rebuilt()] + [(seen_as(*at), at) for at in sorted(copies)]:
             sig, ast, targets = self.bodies[at]
             made[m] = self.compile(m, self.as_seen(ast, targets), sig, sigs, True)
             if self.read_as(*at) is None:
                 canon.fail("E_CLASS_PARENT", f"no class name is bound to the class that defines {at[1]}", "$.parent")
-            rebuilt_from[m] = self.read_as(*at)
+            from_parent[m] = self.read_as(*at)
         # A method written with exactly that text is the same function (16.8).
         for m in sorted(self.own & set(made)):
             if (0, m) in self.reached and self.read_as(0, m) is not None:
                 sig, ast, targets = self.bodies[(0, m)]
                 if made[m]["code"]["body"].strip() == self.as_seen(ast, targets).strip() and made[m]["signature"] == sig:
-                    rebuilt_from[m] = self.read_as(0, m)
+                    from_parent[m] = self.read_as(0, m)
         self.check_circles(made)
         flat = self.define(made)
-        return {"methods": made, "flattened": flat, "rebuilt_from": rebuilt_from}
+        return {"methods": made, "flattened": flat, "from_parent": from_parent}
 
     def applying_from(self, m, v):
         """An override with a day it applies from (16.3): super.m for an earlier day of the argument marked view."""
@@ -337,7 +337,7 @@ class Define:
 
 
 def define_subclass(name, source, env):
-    """{"methods": {method: descriptor made}, "flattened": descriptor, "rebuilt_from": {method: the parent's}}."""
+    """{"methods": {method: descriptor made}, "flattened": descriptor, "from_parent": {method: the parent's}}."""
     return Define(name, source, env).run()
 
 
@@ -347,6 +347,6 @@ def run_vector(vec):
     except F.FormulaError as e:
         return {"error": e.code, "detail": str(e)}
     return {"flattened": canon.jcs(got["flattened"]).decode(), "class_hash": canon.class_hash(got["flattened"]),
-            "rebuilt_from": got["rebuilt_from"],
+            "from_parent": got["from_parent"],
             "methods": {m: {"body": d["code"]["body"], "fn_hash": canon.function_hash(d), "inputs": d["inputs"]}
                         for m, d in got["methods"].items()}}

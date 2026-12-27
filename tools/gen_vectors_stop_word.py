@@ -178,7 +178,7 @@ value("otherwise-list", "otherwise over the list does not catch it.", "otherwise
       error="E_FORMULA_STOP", stop=SECOND)
 value("otherwise-list-above", "Nor over a cell that holds the list.", "otherwise(@total(), 7)", states("1", "2", "1"), error="E_FORMULA_STOP",
       stop=SECOND)
-value("over", "Nor over a list of recorded keys.", "otherwise(sum(over(@line(k: *), data.example.org/state(k: *))), 7)", states("1", "2", "1"),
+value("for-each", "Nor over a list of recorded keys.", "otherwise(sum(for_each(@line(k: *), data.example.org/state(k: *))), 7)", states("1", "2", "1"),
       error="E_FORMULA_STOP", stop=SECOND)
 value("other-host", "The cell is another host's: its text and its call are passed on as they are.", f"otherwise(sum({B}(k: *)), 7)", [],
       error="E_FORMULA_STOP", stop=(f"{B}(k: 2)", "The books of this period are open"))
