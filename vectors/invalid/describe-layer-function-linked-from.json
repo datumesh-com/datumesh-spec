@@ -1,0 +1,8 @@
+{
+  "id": "invalid/describe-layer-function-linked-from",
+  "kind": "describe",
+  "description": "class-layer: linked_from is a class answer's member: a function answer with it is refused, as with any member of another kind.",
+  "valid": false,
+  "input": "{\n  \"args\": {\n    \"no\": {\n      \"type\": \"string\",\n      \"valid\": false\n    }\n  },\n  \"fn\": \"books.example.org/invoice/net\",\n  \"fn_hash\": \"9f2f8e9543eaabe258c79cf4a28fe03ac715d5fcf68d792688c29bc07fbe364f\",\n  \"kind\": \"function\",\n  \"linked_from\": [\n    {\n      \"class\": \"books.example.org/payment\",\n      \"method\": \"note\"\n    }\n  ],\n  \"returns\": {\n    \"type\": \"number\",\n    \"unit\": \"1\"\n  }\n}",
+  "error": "E_DESCRIBE"
+}

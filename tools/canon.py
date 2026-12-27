@@ -1527,9 +1527,9 @@ def _key(public_hex, valid_from, valid_to, path):
 def _as_error(code):
     """Report every failure inside fn as code."""
     def decorate(fn):
-        def wrapped(*args):
+        def wrapped(*args, **more):
             try:
-                return fn(*args)
+                return fn(*args, **more)
             except DatumeshError as e:
                 if e.code == code:
                     raise
@@ -1971,7 +1971,7 @@ def check_class(d, path="$"):
                 fail("E_CLASS_MEMBER", "objects_from and keys are two lists of the same objects", p)
             for m in names:  # a class with a parent may name an inherited method: define looks at the flattened ones
                 if "parent" not in d and m not in d["methods"]:
-                    fail("E_CLASS_MEMBER", f"from names a method of the class: {m!r}", p)
+                    fail("E_CLASS_MEMBER", f"objects_from names a method of the class: {m!r}", p)
     if "implements" in d:
         check_set(d["implements"], f"{path}.implements")
         for h in d["implements"]:
@@ -2298,7 +2298,10 @@ def _value_of_key(decl, value, path):
 DESCRIBE_DEFINED = frozenset((
     "args", "call", "class", "class_hash", "descriptor", "description", "domains", "extensions", "facets", "fn",
     "fn_hash", "host", "kind", "last_seen", "listed", "mesh", "methods", "object", "object_id", "publisher",
-    "resolved", "returns", "rule", "same_as", "short_id", "source", "tests"))
+    "resolved", "returns", "rule", "same_as", "short_id", "source", "tests",
+    "from_parent", "linked_from"))  # provisional, the class layer: a class answer's
+# The two members of a class answer whose inside a client need not check (16.8, provisional).
+DESCRIBE_UNCHECKED = ("from_parent", "linked_from")
 
 
 def _check_listed(doc, name, path="$"):
@@ -2341,7 +2344,8 @@ def check_describe(doc, classes=None, functions=None):
     if doc["kind"] == "catalog":  # C7 (since the classes round): the catalogue root, in one call
         return _check_describe_catalog(doc)
     if doc["kind"] == "class":
-        _shape_object(doc, ("class", "class_hash", "descriptor", "kind", "methods"), ("facets", "publisher"), "$")
+        _shape_object(doc, ("class", "class_hash", "descriptor", "kind", "methods"),
+                      ("facets", "publisher") + DESCRIBE_UNCHECKED, "$")
         _shape_text(doc["class"], "$.class")
         check_function_name(doc["class"], "$.class")
         _check_publisher(doc, doc["class"])
@@ -3011,7 +3015,10 @@ ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
     "scenario": (("outcome", "scenario"), ("fn_hash", "resolved")),
 }
 # spec-0.4.2: an ok envelope at the slice endpoint (5.6) carries a page of member envelopes.
-SLICE_OK_MEMBERS = (("members", "outcome", "slice"), ("fn_hash", "next"))
+SLICE_OK_MEMBERS = (("members", "outcome", "slice"), ("fn_hash", "left_out", "next"))
+# Provisional (5.5, 5.6), the slice endpoint's only: a computed function's slice whose cells cannot be listed.
+SLICE_UNBOUNDED = "E_FORMULA_UNBOUNDED"
+SLICE_UNBOUNDED_MEMBERS = (("error", "outcome"), ("detail", "fn_hash"))
 ENVELOPE_STATUS = {
     "ok": range(200, 201), "stale": range(200, 201), "not_covered": range(404, 405),
     "unlicensed": range(403, 404), "payment_required": range(402, 403),
@@ -3121,7 +3128,8 @@ def listed_mesh_ok(mesh, name):
 
 
 @_as_error("E_ENVELOPE")
-def _check_envelope_members(env, members=None):
+def _check_envelope_members(env, members=None, codes=()):
+    """`codes`: those a bad_request of this endpoint carries besides the ones of every endpoint (5.5)."""
     if not isinstance(env, dict) or not isinstance(env.get("outcome"), str):
         fail("E_ENVELOPE", "an envelope is an object with a string outcome")
     if env["outcome"] not in ENVELOPE_MEMBERS:
@@ -3137,7 +3145,7 @@ def _check_envelope_members(env, members=None):
         # the client's E_ENVELOPE and the request codes.
         if env["outcome"] == "bad_request":
             allowed = URI_CODES + ("E_JOB_UNKNOWN", "E_SLICE_AT_CELL", "E_SHORT_ID_AMBIGUOUS", "E_KEY_NORMALISATION",
-                                  "E_KEY_ENCODING", "E_WHATIF_UNSUPPORTED", "E_SLICE_MEMBER")  # spec-0.6.0 (5.5, 5.9)
+                                  "E_KEY_ENCODING", "E_WHATIF_UNSUPPORTED", "E_SLICE_MEMBER") + codes  # spec-0.6.0 (5.5, 5.9)
         elif env["outcome"] == "not_covered":
             # E_NAMESPACE_SUSPENDED since spec-0.5.0 (9.9), E_LISTED_ELSEWHERE since spec-0.7.1 (S1)
             allowed = ("E_NAME_UNBOUND", "E_NAMESPACE_SUSPENDED", "E_LISTED_ELSEWHERE")
@@ -3186,9 +3194,14 @@ def _check_envelope_members(env, members=None):
         if not listed_mesh_ok(env["mesh"], env["name"]):
             fail("E_ENVELOPE", "mesh is the origin of the listed name's host, https://<host>", "$.mesh")
     # spec-0.4.3: E_FOREIGN_UNAVAILABLE carries detail, which no other envelope has.
-    if (env.get("error") == "E_FOREIGN_UNAVAILABLE") != ("detail" in env):
+    # Provisional: E_FORMULA_UNBOUNDED at the slice endpoint may carry one, a text (5.6).
+    if env.get("error") == SLICE_UNBOUNDED:
+        if "detail" in env:
+            _shape_str(env, "detail", "$")
+            check_text(env["detail"], "$.detail", "string")
+    elif (env.get("error") == "E_FOREIGN_UNAVAILABLE") != ("detail" in env):
         fail("E_ENVELOPE", "detail is present exactly with E_FOREIGN_UNAVAILABLE", "$.detail")
-    if "detail" in env and env["detail"] not in FOREIGN_DETAILS:
+    elif "detail" in env and env["detail"] not in FOREIGN_DETAILS:
         fail("E_ENVELOPE", f"detail is one of {', '.join(FOREIGN_DETAILS)}", "$.detail")
     if "fn_hash" in env:
         if not isinstance(env["fn_hash"], str) or not re.fullmatch(r"[0-9a-f]{64}", env["fn_hash"]):
@@ -3519,13 +3532,15 @@ def _check_scenario(env, request):
     return {"outcome": "scenario"}
 
 
-def check_envelope_object(status, env, keyenv, request, _request_checked=False):
-    """check_envelope on a parsed envelope (the items of a batch, 5.7, use it)."""
+def check_envelope_object(status, env, keyenv, request, _request_checked=False, _whatif=False):
+    """check_envelope on a parsed envelope (the items of a batch, 5.7, use it). `_whatif`: the refusal of a whole
+    whatif request of several cells (5.9), which has no one request to bind."""
     if not _request_checked:
         check_request(request)
     if "slice_id" in request:
         return _check_slice_envelope(status, env, keyenv, request)
-    _check_envelope_members(env)
+    # E_SCHEMA answers a whatif request, and only that one (5.5, 5.9, provisional).
+    _check_envelope_members(env, codes=("E_SCHEMA",) if _whatif or "overrides" in request else ())
     _check_status(env, status)
     result = {"outcome": env["outcome"]}
     if env.get("error") == "E_JOB_UNKNOWN" and "job" not in request:
@@ -3564,6 +3579,37 @@ def check_envelope_object(status, env, keyenv, request, _request_checked=False):
 @_as_error("E_ENVELOPE")
 def _slice_members_shape(env):
     _check_envelope_members(env, SLICE_OK_MEMBERS)
+    if "left_out" in env:
+        _check_left_out(env["left_out"], "$.left_out")
+
+
+def _check_left_out(o, path):
+    """The cells of a computed function's slice that gave no member (5.6, provisional): how many, and why. An outcome
+    that gives a value is no reason."""
+    _shape_object(o, ("count", "reasons"), ("stops",), path)
+    if not isinstance(o["reasons"], dict):
+        fail("E_ENVELOPE", "reasons is an object", f"{path}.reasons")
+    names = set(ERROR_CODES) | set(FORMULA_FAULTS) | {FORMULA_STOP, WHATIF_FAULT} | set(ENVELOPE_MEMBERS) - {"ok", "scenario", "stale"}
+    for k, n in o["reasons"].items():
+        if k not in names:
+            fail("E_ENVELOPE", f"{k!r} is not a code or an outcome a cell left out can have", f"{path}.reasons")
+        if not _seconds(n) or int(n.text) == 0:
+            fail("E_ENVELOPE", "a reason counts at least 1", f"{path}.reasons.{k}")
+    if not _seconds(o["count"]) or int(o["count"].text) == 0:
+        fail("E_ENVELOPE", "count is an integer of at least 1", f"{path}.count")
+    if int(o["count"].text) != sum(int(n.text) for n in o["reasons"].values()):
+        fail("E_ENVELOPE", "count is the sum of the reasons", f"{path}.count")
+    if (FORMULA_STOP in o["reasons"]) != ("stops" in o):
+        fail("E_ENVELOPE", "stops is present exactly with the reason E_FORMULA_STOP", f"{path}.stops")
+    if "stops" in o:
+        if not isinstance(o["stops"], dict):
+            fail("E_ENVELOPE", "stops is an object", f"{path}.stops")
+        for text, n in o["stops"].items():
+            check_text(text, f"{path}.stops", "summary")
+            if text == "" or not _seconds(n) or int(n.text) == 0:
+                fail("E_ENVELOPE", "a stop has a text, and counts at least 1", f"{path}.stops")
+        if sum(int(n.text) for n in o["stops"].values()) != int(o["reasons"][FORMULA_STOP].text):
+            fail("E_ENVELOPE", "the stops add up to their reason", f"{path}.stops")
 
 
 def _check_slice_envelope(status, env, keyenv, request):
@@ -3571,6 +3617,8 @@ def _check_slice_envelope(status, env, keyenv, request):
     {"slice_id", "asof"?, "fn_hash"?, "mesh"?, "after"?}."""
     if isinstance(env, dict) and env.get("outcome") == "ok":
         _slice_members_shape(env)
+    elif isinstance(env, dict) and env.get("outcome") == "bad_request" and env.get("error") == SLICE_UNBOUNDED:
+        _check_envelope_members(env, SLICE_UNBOUNDED_MEMBERS, codes=(SLICE_UNBOUNDED,))
     else:
         _check_envelope_members(env)
         if env["outcome"] in ("ok", "stale", "pending"):
@@ -3624,7 +3672,7 @@ def check_envelope(status, body, keyenv, request):
 BATCH_REFUSALS = ("unlicensed", "payment_required", "rate_limited", "bad_request", "error")
 
 
-def check_batch(status, body, keyenv, requests):
+def check_batch(status, body, keyenv, requests, _whatif=False):
     """A response of the batch endpoint (5.7, spec-0.4.2): 200 with a JSON array, one item per
     request in request order, each {"envelope", "status"}; or a refusal of the whole batch, one
     envelope with its own status. Each item is checked as check_envelope against its request; a
@@ -3635,7 +3683,8 @@ def check_batch(status, body, keyenv, requests):
     if status != 200:
         if not isinstance(batch, dict) or batch.get("outcome") not in BATCH_REFUSALS:
             fail("E_ENVELOPE", "a batch is refused whole only by a refusal outcome", "$.outcome")
-        return {"outcome": check_envelope_object(status, batch, keyenv, {}, _request_checked=True)["outcome"]}
+        return {"outcome": check_envelope_object(status, batch, keyenv, {}, _request_checked=True,
+                                                 _whatif=_whatif)["outcome"]}
     if not isinstance(batch, list) or len(batch) != len(requests):
         fail("E_ENVELOPE", "a batch response is an array with one item per request", "$")
     for i, item in enumerate(batch):
@@ -3703,7 +3752,9 @@ def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
     requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **({} if asof is None else {"asof": asof}))
                 for c in cells]
     if status != 200:
-        return check_batch(status, body, keyenv, requests)
+        return check_batch(status, body, keyenv, requests, _whatif=True)
+    if not cells:
+        fail("E_ENVELOPE", "a request of no cell is refused, never answered", "$")
     items = parse_json(body, keep_integer_text=True)
     if not isinstance(items, list) or len(items) != len(cells):
         fail("E_ENVELOPE", "the answer is an array with one item per cell", "$")
