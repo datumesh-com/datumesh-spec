@@ -10,7 +10,7 @@ give. Every figure and every code is also stated here by hand, from the text, an
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
 {"formula", "signature"}, optionally with "applies_from"), `name` its name, `env` what the definer knows; `methods` are the functions define makes,
-`rebuilt_from` the parent's method of each it did not write (16.3, 16.8), `flattened` and `class_hash` as in a `class` vector.
+`from_parent` the parent's method of each it did not write (16.3, 16.8), `flattened` and `class_hash` as in a `class` vector.
 """
 
 import json
@@ -117,7 +117,7 @@ def add(id_, kind, description, error=None, **fields):
         if "error" in got:
             raise SystemExit(f"{id_}: {got['detail']}")
         for k in ("ast", "ast_sha256", "body", "inputs", "returns", "asof_dependent", "lineage", "tx", "receipt_asof",
-                  "fuel_used", "receipt_hash", "flattened", "class_hash", "methods", "rebuilt_from", "value",
+                  "fuel_used", "receipt_hash", "flattened", "class_hash", "methods", "from_parent", "value",
                   "canonical", "sha256", "sig", "level"):
             if k in got and k not in vec:
                 vec[k] = got[k]
@@ -168,7 +168,7 @@ def define(name, description, b, cls, methods, parent="p", error=None, bodies=No
                    "parent": canon.class_hash(b.cl[f"{H}/{parent}"])}, **more)
     env = {"aliases": {}, "classes": b.cl, "functions": b.fn, "descriptors": getattr(b, "loose", [])}
     group = "invalid/subclass-layer-" if error else "subclass/layer-"
-    fields = {} if error else {"rebuilt_from": {m: f"{H}/{x}" for m, x in rebuilt.items()}}
+    fields = {} if error else {"from_parent": {m: f"{H}/{x}" for m, x in rebuilt.items()}}
     vec = add(group + name, "subclass", description, error, name=f"{H}/{cls}", input=json.dumps(source, indent=2),
               env=env, **fields)
     if error is None:
@@ -224,7 +224,7 @@ b = define("super-static", "S overrides a alone: what a reads, S leaves as it is
            parent(), "s", {"a": ("super.a() + 1", X)},
            bodies={"a": f"@p/a@{P_A}(x: x) + 1", "c": "@s/a(x: x) + 1"}, rebuilt={"c": "p/c"})
 cell("super-static", "S/c is (10 * 2 + 1) + 1.", b, "s/c", num("22"), K)
-define("same-text", "S writes a with exactly the text the rebuild gives: the same function, so rebuilt_from names it too (16.8).",
+define("same-text", "S writes a with exactly the text the rebuild gives: the same function, so from_parent names it too (16.8).",
        parent(), "s", dict(OVER_B, a=("this.b() * 2", X)),
        bodies={"b": f"@p/b@{h(parent().fn[H + '/p/b'])}(x: x) + 1000", "a": "@s/b(x: x) * 2", "c": "@s/a(x: x) + 1",
                "d": '@p/b(x: "k") + @s/b(x: x)'}, rebuilt={"a": "p/a", "c": "p/c", "d": "p/d"})
@@ -434,7 +434,7 @@ def books():
     b.stored("invoice/net", [("no", S)]).stored("invoice/customer", [("no", S)], back("customer"))
     b.stored("invoice/doc", [("no", S)], "string").stored("doc_date", [("doc", S)], "date").stored("paid", [("no", S)])
     b.formula("invoice/gross", "@invoice/net(no: no) * 2", [("no", S)])
-    b.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"], extent={"from": ["net"]})
+    b.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"], extent={"objects_from": ["net"]})
     b.stored("by_customer", [("no", of("invoice"))]).stored("fee", [("no", S)])
     for no, net, cust, doc in (("i1", "100", "c1", "d1"), ("i2", "200", "c2", "d2"), ("i3", "300", "c1", "d2")):
         b.put("invoice/net", num(net), no=text(no)).put("invoice/doc", text(doc), no=text(no))
@@ -451,30 +451,30 @@ body("join-object-and-plain", "no holds an invoice on one side and a plain strin
      "sum(@by_customer(no: *) * @fee(no: *))", error="E_FORMULA_JOIN")
 body("join-plain", "Two plain keys of one name join.", b, "sum(@invoice/net(no: *) * @fee(no: *))",
      prints="sum(@invoice/net(no: *) * @fee(no: *))")
-value("via-object", "The name of each invoice's customer, by its recorded link.", b,
-      "count(filter(via(@invoice/customer(no: *), @customer/name(id: *)), n -> n = \"Ada\"))", num("2"))
-value("via-plain", "The net of the invoices whose document, a plain string that is the target's one open key, is dated in January.", b,
-      "sum(over(@invoice/net(no: *), filter(via(@invoice/doc(no: *), @doc_date(doc: *)), d -> d <= 2026-01-31)))",
+value("follow-object", "The name of each invoice's customer, by its recorded link.", b,
+      "count(filter(follow(@invoice/customer(no: *), @customer/name(id: *)), n -> n = \"Ada\"))", num("2"))
+value("follow-plain", "The net of the invoices whose document, a plain string that is the target's one open key, is dated in January.", b,
+      "sum(for_each(@invoice/net(no: *), filter(follow(@invoice/doc(no: *), @doc_date(doc: *)), d -> d <= 2026-01-31)))",
       num("100"))
-value("via-absent", "A target with no value for a link that is recorded is absent.", b,
-      "count(via(@invoice/doc(no: *), @fee(no: *)))", None, error="E_FORMULA_ABSENT")
-body("via-computed-target", "The target is a stored function.", b, "count(via(@invoice/doc(no: *), @invoice/gross(no: *)))",
+value("follow-absent", "A target with no value for a link that is recorded is absent.", b,
+      "count(follow(@invoice/doc(no: *), @fee(no: *)))", None, error="E_FORMULA_ABSENT")
+body("follow-computed-target", "The target is a stored function.", b, "count(follow(@invoice/doc(no: *), @invoice/gross(no: *)))",
      error="E_FORMULA_UNBOUNDED")
-body("via-not-a-read", "The target is a read.", b, "count(via(@invoice/doc(no: *), 1))", error="E_FORMULA_PLACEMENT")
-body("via-other-class", "The link names customers, and the target takes no customer's keys.", b,
-     "count(via(@invoice/customer(no: *), @doc_date(doc: *)))", error="E_FORMULA_JOIN")
-value("recorded", "How many invoices have a document whose date is recorded.", b,
-      "count(filter(recorded(@invoice/doc(no: *), @doc_date(doc: *)), r -> r))", num("3"))
-value("recorded-false", "A link to nothing recorded is false, not a fault.", b,
-      "count(filter(recorded(@invoice/doc(no: *), @fee(no: *)), r -> not r))", num("3"))
+body("follow-not-a-read", "The target is a read.", b, "count(follow(@invoice/doc(no: *), 1))", error="E_FORMULA_PLACEMENT")
+body("follow-other-class", "The link names customers, and the target takes no customer's keys.", b,
+     "count(follow(@invoice/customer(no: *), @doc_date(doc: *)))", error="E_FORMULA_JOIN")
+value("has-value", "How many invoices have a document whose date is recorded.", b,
+      "count(filter(has_value(@invoice/doc(no: *), @doc_date(doc: *)), r -> r))", num("3"))
+value("has-value-false", "A link to nothing recorded is false, not a fault.", b,
+      "count(filter(has_value(@invoice/doc(no: *), @fee(no: *)), r -> not r))", num("3"))
 value("group-sum", "The invoices' net by the date of their document: 100 and 200 + 300.", b,
-      "at(group(@invoice/net(no: *), via(@invoice/doc(no: *), @doc_date(doc: *)), sum), 2026-02-15)", num("500"))
+      "at(group(@invoice/net(no: *), follow(@invoice/doc(no: *), @doc_date(doc: *)), sum), 2026-02-15)", num("500"))
 value("group-count", "Two dates, so two groups.", b,
-      "count(group(@invoice/net(no: *), via(@invoice/doc(no: *), @doc_date(doc: *)), max))", num("2"))
+      "count(group(@invoice/net(no: *), follow(@invoice/doc(no: *), @doc_date(doc: *)), max))", num("2"))
 value("group-member-without-by", "A member with no value to group by is absent, never left out.", b,
       "count(group(@invoice/net(no: *), @paid(no: *), sum))", None, error="E_FORMULA_ABSENT")
 value("object-equals-this", "The net of the invoices whose customer is this one: 100 + 300.", b,
-      "sum(over(@invoice/net(no: *), filter(@invoice/customer(no: *), c -> c = this)))", num("400"), [("id", S)],
+      "sum(for_each(@invoice/net(no: *), filter(@invoice/customer(no: *), c -> c = this)))", num("400"), [("id", S)],
       {"id": text("c1")}, method_of="customer")
 value("object-returned", "An object as the value of a body.", b, "@customer(id)", text(f'{H}/customer(id:"c1")'), [("id", S)],
       {"id": text("c1")}, back("customer"))
@@ -488,7 +488,7 @@ value("link-chain", "i2's customer is c2, whose region is s.", b, "this.customer
       [("no", S)], {"no": text("i2")}, "string", method_of="invoice")
 
 # ---------------------------------------------------------------------------
-# 16.1 extent.from, and 15.13 over.
+# 16.1 extent.objects_from, and 15.13 for_each.
 
 
 def cls_vec(name, description, methods, extent, error=None, **more):
@@ -500,16 +500,16 @@ def cls_vec(name, description, methods, extent, error=None, **more):
         input=json.dumps(src, indent=2), env=env)
 
 
-cls_vec("extent-from", "The objects are the cells of a stored method that takes exactly the class keys.", ["gross", "net"],
-        {"from": ["net"]})
-cls_vec("extent-from-two", "Two methods, sorted.", ["doc", "net"], {"from": ["doc", "net"]})
-cls_vec("extent-from-unsorted", "from is a sorted set.", ["doc", "net"], {"from": ["net", "doc"]}, "E_CANON_SET")
-cls_vec("extent-from-computed", "A computed method lists no objects.", ["gross", "net"], {"from": ["gross"]}, "E_CLASS_MEMBER")
-cls_vec("extent-from-further-argument", "The method takes more than the class keys.", ["net", "one"], {"from": ["one"]},
+cls_vec("extent-objects-from", "The objects are the cells of a stored method that takes exactly the class keys.", ["gross", "net"],
+        {"objects_from": ["net"]})
+cls_vec("extent-objects-from-two", "Two methods, sorted.", ["doc", "net"], {"objects_from": ["doc", "net"]})
+cls_vec("extent-objects-from-unsorted", "objects_from is a sorted set.", ["doc", "net"], {"objects_from": ["net", "doc"]}, "E_CANON_SET")
+cls_vec("extent-objects-from-computed", "A computed method lists no objects.", ["gross", "net"], {"objects_from": ["gross"]}, "E_CLASS_MEMBER")
+cls_vec("extent-objects-from-further-argument", "The method takes more than the class keys.", ["net", "one"], {"objects_from": ["one"]},
         "E_CLASS_MEMBER")
-cls_vec("extent-from-unknown", "from names no method of the class.", ["net"], {"from": ["doc"]}, "E_CLASS_MEMBER")
-cls_vec("extent-from-and-keys", "from and keys are two lists of the same objects.", ["net"],
-        {"from": ["net"], "keys": h(b.fn[f"{H}/invoice/net"])}, "E_CLASS_MEMBER")
+cls_vec("extent-objects-from-unknown", "objects_from names no method of the class.", ["net"], {"objects_from": ["doc"]}, "E_CLASS_MEMBER")
+cls_vec("extent-objects-from-and-keys", "objects_from and keys are two lists of the same objects.", ["net"],
+        {"objects_from": ["net"], "keys": h(b.fn[f"{H}/invoice/net"])}, "E_CLASS_MEMBER")
 sub = books()
 add("class/layer-extent-not-inherited", "class", "A subclass has no list of its parent's: it names its own.",
     name=f"{H}/credit_note", env={"functions": list(sub.fn.values()), "classes": list(sub.cl.values()), "definer": H},
@@ -542,25 +542,25 @@ add("invalid/describe-layer-class-inherited-other-method", "describe", "The meth
     "E_DESCRIBE", input=answer(net=f"{H}/invoice/gross"))
 
 GROSS, NET = "@invoice/gross(no: *)", "@invoice/net(no: *)"
-body("over-fill", "A slice of a computed method over its class's keys is filled with the class's list at define.", b,
-     f"sum({GROSS})", prints=f"sum(over({GROSS}, {NET}))")
-body("over-written", "over written out has the hash of the filled one.", b, f"sum(over({GROSS}, {NET}))",
-     prints=f"sum(over({GROSS}, {NET}))")
+body("for-each-fill", "A slice of a computed method over its class's keys is filled with the class's list at define.", b,
+     f"sum({GROSS})", prints=f"sum(for_each({GROSS}, {NET}))")
+body("for-each-written", "for_each written out has the hash of the filled one.", b, f"sum(for_each({GROSS}, {NET}))",
+     prints=f"sum(for_each({GROSS}, {NET}))")
 if VECTORS[-1]["ast_sha256"] != VECTORS[-2]["ast_sha256"]:
-    raise SystemExit("the fill and the written over differ")
-value("over-fill", "2 * (100 + 200 + 300).", b, f"sum({GROSS})", num("1200"))
-value("over-filtered", "Only the invoices of a list of two.", b, f"sum(over({GROSS}, filter({NET}, n -> n >= 200)))", num("1000"))
-value("over-two-lists", "Two lists are united, each key once.", b, f"sum(over({GROSS}, {NET}, @paid(no: *)))", num("1200"))
-value("over-empty-list", "An empty list: the sum of nothing.", b, f"sum(over({GROSS}, @fee(no: *)))", num("0"))
-value("over-member-absent", "A key of the list with no value of the read is absent, never left out.", b,
-      f"sum(over(@paid(no: *), {NET}))", None, error="E_FORMULA_ABSENT")
-body("over-no-list", "over needs a list.", b, f"sum(over({GROSS}))", error="E_FORMULA_ARITY")
-body("over-not-a-read", "over's first argument is a read.", b, f"sum(over(5, {NET}))", error="E_FORMULA_PLACEMENT")
-body("over-other-key", "A list with keys the read does not have open.", b, f"sum(over({GROSS}, @doc_date(doc: *)))",
+    raise SystemExit("the fill and the written for_each differ")
+value("for-each-fill", "2 * (100 + 200 + 300).", b, f"sum({GROSS})", num("1200"))
+value("for-each-filtered", "Only the invoices of a list of two.", b, f"sum(for_each({GROSS}, filter({NET}, n -> n >= 200)))", num("1000"))
+value("for-each-two-lists", "Two lists are united, each key once.", b, f"sum(for_each({GROSS}, {NET}, @paid(no: *)))", num("1200"))
+value("for-each-empty-list", "An empty list: the sum of nothing.", b, f"sum(for_each({GROSS}, @fee(no: *)))", num("0"))
+value("for-each-member-absent", "A key of the list with no value of the read is absent, never left out.", b,
+      f"sum(for_each(@paid(no: *), {NET}))", None, error="E_FORMULA_ABSENT")
+body("for-each-no-list", "for_each needs a list.", b, f"sum(for_each({GROSS}))", error="E_FORMULA_ARITY")
+body("for-each-not-a-read", "for_each's first argument is a read.", b, f"sum(for_each(5, {NET}))", error="E_FORMULA_PLACEMENT")
+body("for-each-other-key", "A list with keys the read does not have open.", b, f"sum(for_each({GROSS}, @doc_date(doc: *)))",
      error="E_FORMULA_JOIN")
 nolist = books()
 nolist.cls("invoice", [("no", SK)], ["customer", "doc", "gross", "net"])
-body("over-class-without-list", "The class names no list, so the read has no ids.", nolist, f"sum({GROSS})",
+body("for-each-class-without-list", "The class names no list, so the read has no ids.", nolist, f"sum({GROSS})",
      error="E_FORMULA_UNBOUNDED")
 
 # ---------------------------------------------------------------------------
@@ -610,7 +610,7 @@ cells("two-instants", "No asof was sent, and the two say different instants.",
       [OK2[0], items(asof="2024-03-16T09:00:01.000000Z")[1]], "E_ENVELOPE", asof=None)
 
 
-# Lists the overrides do not reach (5.9, provisional): `not_reached`, the form only.
+# Lists the overrides do not reach (5.9, provisional): `lists_missed`, the form only.
 def lst(**args):
     return g60.FX_CELL | {"args": dict(g60.FX_CELL["args"], **args)}
 
@@ -631,29 +631,29 @@ N_TWO = by_sid([N_ONE, N_BASE])
 
 
 def reach(item, nr):
-    return dict(item, not_reached=nr)
+    return dict(item, lists_missed=nr)
 
 
-cells("not-reached", "One item names a list the overrides do not reach, with a cell not added and nothing not removed; "
+cells("lists-missed", "One item names a list the overrides do not reach, with a cell not added and nothing not removed; "
       "the other item has no such member.", [reach(OK2[0], [N_ONE]), OK2[1]], results=[SCENARIO, SCENARIO])
-cells("not-reached-two", "Two lists, in slice-id order, one with a cell not removed.", [reach(OK2[0], N_TWO), OK2[1]],
+cells("lists-missed-two", "Two lists, in slice-id order, one with a cell not removed.", [reach(OK2[0], N_TWO), OK2[1]],
       results=[SCENARIO, SCENARIO])
-cells("not-reached-empty-array", "not_reached is a non-empty array.", [reach(OK2[0], []), OK2[1]], "E_ENVELOPE")
-cells("not-reached-both-empty", "A list that names no cell is not stated.",
+cells("lists-missed-empty-array", "lists_missed is a non-empty array.", [reach(OK2[0], []), OK2[1]], "E_ENVELOPE")
+cells("lists-missed-both-empty", "A list that names no cell is not stated.",
       [reach(OK2[0], [dict(N_ONE, not_added=[])]), OK2[1]], "E_ENVELOPE")
-cells("not-reached-missing-array", "Both arrays are present, even when one is empty.",
+cells("lists-missed-missing-array", "Both arrays are present, even when one is empty.",
       [reach(OK2[0], [{k: v for k, v in N_ONE.items() if k != "not_removed"}]), OK2[1]], "E_ENVELOPE")
-cells("not-reached-unknown-member", "A list not reached has exactly list, not_added and not_removed.",
+cells("lists-missed-unknown-member", "A list missed has exactly list, not_added and not_removed.",
       [reach(OK2[0], [dict(N_ONE, note="x")]), OK2[1]], "E_ENVELOPE")
-cells("not-reached-list-order", "The lists are sorted by slice id.", [reach(OK2[0], N_TWO[::-1]), OK2[1]], "E_ENVELOPE")
-cells("not-reached-cell-order", "The cells of a list are sorted by cell id.",
+cells("lists-missed-list-order", "The lists are sorted by slice id.", [reach(OK2[0], N_TWO[::-1]), OK2[1]], "E_ENVELOPE")
+cells("lists-missed-cell-order", "The cells of a list are sorted by cell id.",
       [reach(OK2[0], [dict(N_BASE, not_removed=N_BASE["not_removed"][::-1])]), OK2[1]],
       "E_ENVELOPE")
-cells("not-reached-open-cell", "A cell of not_added is one cell: a slice marker in it is refused.",
+cells("lists-missed-open-cell", "A cell of not_added is one cell: a slice marker in it is refused.",
       [reach(OK2[0], [dict(N_ONE, not_added=[lst(date="*")])]), OK2[1]], "E_ENVELOPE")
-cells("not-reached-not-covered", "not_reached stands only beside a scenario.", [reach(FAULT, [N_ONE]), OK2[1]],
+cells("lists-missed-not-covered", "lists_missed stands only beside a scenario.", [reach(FAULT, [N_ONE]), OK2[1]],
       "E_ENVELOPE")
-cells("item-unknown-member", "An item has no member but not_reached besides its three.",
+cells("item-unknown-member", "An item has no member but lists_missed besides its three.",
       [dict(OK2[0], note="x"), OK2[1]], "E_ENVELOPE")
 
 

@@ -141,9 +141,9 @@ BUILTINS.update({
     "last_by": (("slice", "by"), (), False),  # spec-0.6.2 (15.7, 15.13)
     "first_by": (("slice", "by"), (), False),
     "group": (("slice", "by", "aggregate"), (), False),  # provisional, the class layer (15.7, 15.13)
-    "via": (("link", "target"), (), False),
-    "recorded": (("link", "target"), (), False),  # provisional: whether via would find a member (15.13)
-    "over": ((), (), True),  # provisional: a slice at the keys of lists (15.13)
+    "follow": (("link", "target"), (), False),
+    "has_value": (("link", "target"), (), False),  # provisional: whether follow would find a member (15.13)
+    "for_each": ((), (), True),  # provisional: a slice at the keys of lists (15.13)
     "nearest": (("slice", "x"), ("bound", "along"), False),
     "within": (("slice", "x", "bound"), ("along",), False),
     "interpolate": (("slice", "x"), ("method", "bound", "along"), False),
@@ -1022,14 +1022,14 @@ def resolve(tree, env):
 # 15.13 "Slices over a class's objects" (provisional, the class layer).
 def _listed(node, env):
     """A read of the computed method N/m that no extent bounds along a class key, where N says how its objects are
-    listed (extent.from, 16.1), becomes over(N/m(...), N/x(...), ...). Any other node, and every read of a stored body,
+    listed (extent.objects_from, 16.1), becomes for_each(N/m(...), N/x(...), ...). Any other node, and every read of a stored body,
     is returned as it is."""
     lists = _object_lists(node, env)
     if lists is None:
         return node
     keys, names = lists
     args = {k: a for k, a in node["args"].items() if k in keys}
-    return {"node": "call", "fn": "over", "named": {},
+    return {"node": "call", "fn": "for_each", "named": {},
             "args": [node] + [{"node": "read", "fn": fq, "args": copy.deepcopy(args)} for fq in names]}
 
 
@@ -1041,7 +1041,7 @@ def _object_lists(node, env):
         return None
     cname, _, m = fq.rpartition("/")
     desc, callee = _class_of(env, cname), _callee(env, fq)
-    names = ((desc or {}).get("extent") or {}).get("from")
+    names = ((desc or {}).get("extent") or {}).get("objects_from")
     if not names or callee is None or callee["code"]["lang"] == "stored" \
             or desc["methods"].get(m) != canon.function_hash(callee):
         return None
@@ -1072,12 +1072,12 @@ def _whole_or_unknown(node):
 
 
 def _unfilled(tree, env):
-    """The slice of an over, or the target of a via or recorded: a read as it is written, given no list."""
+    """The slice of a for_each, or the target of a follow or has_value: a read as it is written, given no list."""
     if tree[0] == "read" and (tree[1] is None or _class_of(env, tree[1]) is None):
         return _resolve_read(tree, env)
     if tree[0] == "method":
         return _resolve_method(tree, env)
-    return _arg("over", None, tree, env)
+    return _arg("for_each", None, tree, env)
 
 
 def _variable_name(word):
@@ -1515,15 +1515,15 @@ def _static_classes(node, env):
 
 def _link_classes(node, env, lets=None):
     """The classes the values of a slice of object keys may name (15.13 'Following a recorded link'), when its
-    expression says: a read whose function returns classes, the target of a via, or a filter or ordering of one."""
+    expression says: a read whose function returns classes, the target of a follow, or a filter or ordering of one."""
     if node["node"] == "read":
         return _static_classes(node, env)
     if node["node"] == "var" and node["name"] in (lets or {}):
         return _link_classes(lets[node["name"]], env, lets)
     if node["node"] == "call":
-        if node["fn"] == "via":
+        if node["fn"] == "follow":
             return _link_classes(node["args"][1], env, lets)
-        if node["fn"] in ("filter", "last_by", "first_by", "over"):
+        if node["fn"] in ("filter", "last_by", "first_by", "for_each"):
             return _link_classes(node["args"][0], env, lets)
     return None
 
@@ -1536,9 +1536,9 @@ def _hides_classes(node, env, lets):
     if k == "var":
         return node["name"] in lets and _hides_classes(lets[node["name"]], env, lets)
     if k == "call":
-        if node["fn"] in ("via", "recorded"):  # the target's value, not the link's
+        if node["fn"] in ("follow", "has_value"):  # the target's value, not the link's
             return False
-        if node["fn"] == "over":  # nor its lists' values
+        if node["fn"] == "for_each":  # nor its lists' values
             return _hides_classes(node["args"][0], env, lets)
         subs = list(node["args"]) + list(node["named"].values())
     elif k == "op":
@@ -1607,14 +1607,14 @@ def _resolve_call(name, args, env):
         for _, a in args[1:]:
             out = {"node": "op", "op": name, "args": [out, _arg(name, None, a, env)]}
         return out
-    if name == "over" and len(args) < 2:
-        fail("E_FORMULA_ARITY", "over() takes two or more arguments")
+    if name == "for_each" and len(args) < 2:
+        fail("E_FORMULA_ARITY", "for_each() takes two or more arguments")
     if variadic:
         if any(label is not None for label, _ in args):
             fail("E_FORMULA_ARG_UNKNOWN", f"{name}() takes no labels")
         if not args:
             fail("E_FORMULA_ARITY", f"{name}() takes one or more arguments")
-        resolved = [_unfilled(a, env) if name == "over" and i == 0 else _arg(name, None, a, env)
+        resolved = [_unfilled(a, env) if name == "for_each" and i == 0 else _arg(name, None, a, env)
                     for i, (_, a) in enumerate(args)]
         return {"node": "call", "fn": name, "args": resolved, "named": {}}
     if name == "asof":
@@ -1893,7 +1893,7 @@ def joinable(name, a, b, what):
     """15.13 "Keys that can never be equal" (provisional): two open arguments of one name, by what each holds."""
     if a.holds and b.holds and not set(a.holds) & set(b.holds):
         fail("E_FORMULA_JOIN", f"{what}: {name} holds {_holds_text(a.holds)} on one side and {_holds_text(b.holds)} on "
-             "the other, so no two are ever equal: declare the class on both, or use via")
+             "the other, so no two are ever equal: declare the class on both, or use follow")
 
 
 def NUM(unit):
@@ -2378,7 +2378,7 @@ class Checker:
         return bind
 
     def check_read(self, node, scope, bounded=True):
-        """bounded: the open arguments need an extent (15.13), which those of an over have from its lists."""
+        """bounded: the open arguments need an extent (15.13), which those of a for_each have from its lists."""
         if self.lambda_depth:
             fail("E_FORMULA_LAMBDA_READ", "no cell reads inside a lambda: join another slice instead")
         fq = node["fn"]
@@ -2401,7 +2401,7 @@ class Checker:
             if a["node"] == "open":
                 if bounded and not stored and "extent" not in decl:
                     fail("E_FORMULA_UNBOUNDED", f"{fq} declares no extent for {name}: bound it, name the class's list of "
-                         "objects in its extent.from, or write over(read, list)")
+                         "objects in its extent.objects_from, or write for_each(read, list)")
                 count = _extent_size(decl)
                 enumeration = enumeration * count if count is not None else enumeration
             elif a["node"] == "range":
@@ -2615,23 +2615,23 @@ class Checker:
         keys["by"] = Key(b.elem.kind, b.elem.unit if b.elem.kind == "number" else None, False, integer=b.elem.integer)
         return Ty("slice", elem=elem, keys={k: keys[k] for k in canon.keys_in_order(keys)})
 
-    def b_via(self, node, scope, args, named):
+    def b_follow(self, node, scope, args, named):
         """15.13 'Following a recorded link' (provisional): link is a slice of strings, target a read of a stored
         function with an open argument; the result has the keys of link and the type and unit of target."""
         if _link_classes(args[0], self.env, self.lets) is None and _hides_classes(args[0], self.env, self.lets):
-            fail("E_FORMULA_JOIN", "via(): the link's expression hides the classes of a recorded link beneath it; "
+            fail("E_FORMULA_JOIN", "follow(): the link's expression hides the classes of a recorded link beneath it; "
                  "use the recorded link itself (a let may bind it)")
-        link = self.slice_arg(args[0], scope, "via()")
+        link = self.slice_arg(args[0], scope, "follow()")
         if link.elem.kind != "string":
-            fail("E_FORMULA_TYPE", "via(): the link is a slice of strings")
+            fail("E_FORMULA_TYPE", "follow(): the link is a slice of strings")
         target = args[1]
         if target["node"] != "read" or not any(a["node"] in ("open", "range") for a in target["args"].values()):
-            fail("E_FORMULA_PLACEMENT", "the target of via() is a read with an open argument")
+            fail("E_FORMULA_PLACEMENT", "the target of follow() is a read with an open argument")
         callee = _pinned(self.env, target["fn_hash"]) if "fn_hash" in target else _callee(self.env, target["fn"])
         if callee is None:
             fail("E_FORMULA_UNRESOLVED", f"{target['fn']} has no binding")
         if callee["code"]["lang"] != "stored":
-            fail("E_FORMULA_UNBOUNDED", f"the target of via(), {target['fn']}, is computed")
+            fail("E_FORMULA_UNBOUNDED", f"the target of follow(), {target['fn']}, is computed")
         t = self.check(target, scope)
         sig = callee["signature"]["args"]
         classes = _link_classes(args[0], self.env, self.lets)
@@ -2642,47 +2642,47 @@ class Checker:
                     fail("E_FORMULA_UNRESOLVED", f"{c} has no binding")
                 for k in desc["keys"]:  # exactly: every key of the class is an argument of the target
                     if k not in target["args"]:
-                        fail("E_FORMULA_JOIN", f"via(): the key {k} of {c} is not an argument of {target['fn']}")
+                        fail("E_FORMULA_JOIN", f"follow(): the key {k} of {c} is not an argument of {target['fn']}")
                 for name in target["args"]:
                     kd = desc["keys"].get(name)
                     fits = kd is not None and (sig[name]["type"] == "string" if "class" in kd
                                                else kd["type"] == sig[name]["type"])
                     if not fits:
-                        fail("E_FORMULA_JOIN", f"via(): {name} of {target['fn']} is not a key of {c} of the same type")
+                        fail("E_FORMULA_JOIN", f"follow(): {name} of {target['fn']} is not a key of {c} of the same type")
         else:
             opened = [n for n, a in target["args"].items() if a["node"] in ("open", "range")]
             if len(opened) != 1 or sig[opened[0]]["type"] != "string":
-                fail("E_FORMULA_JOIN", "via(): a plain link needs a target with one open string argument")
+                fail("E_FORMULA_JOIN", "follow(): a plain link needs a target with one open string argument")
             if sig[opened[0]].get("classes"):
-                fail("E_FORMULA_JOIN", "via(): a plain link never equals the key of an object")
-        self.ann[("via", id(node))] = classes
+                fail("E_FORMULA_JOIN", "follow(): a plain link never equals the key of an object")
+        self.ann[("follow", id(node))] = classes
         return Ty("slice", elem=t.elem, keys=link.keys)
 
-    def b_recorded(self, node, scope, args, named):
-        """15.13 'Whether a value is recorded' (provisional): via's rules, a boolean for each member of the link."""
-        t = self.b_via(node, scope, args, named)
+    def b_has_value(self, node, scope, args, named):
+        """15.13 'Whether a value is recorded' (provisional): follow's rules, a boolean for each member of the link."""
+        t = self.b_follow(node, scope, args, named)
         return Ty("slice", elem=Ty("boolean"), keys=t.keys)
 
-    def b_over(self, node, scope, args, named):
+    def b_for_each(self, node, scope, args, named):
         """15.13 'A slice at the keys of a list' (provisional): the read's cells at the keys of the lists, which are open
         or ranged arguments of it, the same in every list; its other open arguments follow the extents."""
         read = args[0]
         if read["node"] != "read" or "fn_hash" in read \
                 or not any(a["node"] in ("open", "range") for a in read["args"].values()):
-            fail("E_FORMULA_PLACEMENT", "the first argument of over() is a read with an open argument")
+            fail("E_FORMULA_PLACEMENT", "the first argument of for_each() is a read with an open argument")
         t = self.check_read(read, scope, bounded=False)
         self.ann[id(read)] = t
         listed = None
         for a in args[1:]:
-            s = self.slice_arg(a, scope, "over()")
+            s = self.slice_arg(a, scope, "for_each()")
             for k, key in s.keys.items():
                 have = t.keys.get(k)
                 if have is None or (have.kind, have.integer, have.unit) != (key.kind, key.integer, key.unit):
-                    fail("E_FORMULA_JOIN", f"over(): {k} of a list is not an open argument of the read of the same type "
+                    fail("E_FORMULA_JOIN", f"for_each(): {k} of a list is not an open argument of the read of the same type "
                          "and unit")
-                joinable(k, have, key, "over()")
+                joinable(k, have, key, "for_each()")
             if listed is not None and list(listed) != list(s.keys):
-                fail("E_FORMULA_JOIN", "over(): the lists have different open arguments")
+                fail("E_FORMULA_JOIN", "for_each(): the lists have different open arguments")
             listed = s.keys
         callee = _callee(self.env, read["fn"])
         if callee["code"]["lang"] != "stored":
@@ -3946,7 +3946,7 @@ class Context:
         return answer.value
 
     def read_slice(self, ref, narrow=None, combos=None):
-        """combos: the key tuples of the cells of a computed function, in place of its extent (over, 15.13)."""
+        """combos: the key tuples of the cells of a computed function, in place of its extent (for_each, 15.13)."""
         world = self.world
         descriptor, fn_hash, _ = self.rely(ref.fq, self.A)
         pattern = dict(ref.pattern)
@@ -4243,7 +4243,7 @@ class Context:
         members = [(gk, aggregate(name, values)) for _, (gk, values) in sorted(groups.items(), key=lambda kv: kv[0])]
         return Mat(names, kinds, members, self.ty(node).elem)
 
-    def f_over(self, node, scope):
+    def f_for_each(self, node, scope):
         """15.13 'A slice at the keys of a list' (provisional). The lists first, of which only the keys are used; then
         the read's own arguments; then its cells at those keys, times the values of its other open arguments, in key
         order. Of a stored function the whole slice is read and the members are taken from it. A key without a member
@@ -4254,7 +4254,7 @@ class Context:
         wanted = {}
         for m in lists:
             if m.keys != names:
-                fail("E_FORMULA_JOIN", "over(): the lists have different open arguments")
+                fail("E_FORMULA_JOIN", "for_each(): the lists have different open arguments")
             for key, _ in m.members:
                 inside = all(ref.pattern[n][0] != "range" or not (compare("<", (k, v), ref.pattern[n][1])
                                                                  or compare(">", (k, v), ref.pattern[n][2]))
@@ -4285,10 +4285,10 @@ class Context:
         combos.sort(key=lambda c: _tuple_key([args[n]["type"] for n in keys], c))
         return self.read_slice(ref, combos=combos)
 
-    def f_recorded(self, node, scope):
-        return self.f_via(node, scope, True)
+    def f_has_value(self, node, scope):
+        return self.f_follow(node, scope, True)
 
-    def f_via(self, node, scope, recorded=False):
+    def f_follow(self, node, scope, recorded=False):
         """15.13 'Following a recorded link' (provisional). The target is read once, as a whole, and indexed by its
         keys; each distinct value of the link is decoded once. A member of the link without a member of the target
         is E_FORMULA_ABSENT. Charged one for each member of the link, besides the two reads."""
@@ -4297,7 +4297,7 @@ class Context:
         bound = {n: p[1] for n, p in ref.pattern.items() if p[0] == "val"}
         t = self.read_slice(ref)
         self.world.charge(len(link.members))
-        classes = self.c.ann[("via", id(node))]
+        classes = self.c.ann[("follow", id(node))]
         index = {_tuple_key(t.kinds, key): v for key, v in t.members}
 
         def norm(kind):
