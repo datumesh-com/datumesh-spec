@@ -130,7 +130,17 @@
       },
       {
         "required": [
+          "from_parent"
+        ]
+      },
+      {
+        "required": [
           "host"
+        ]
+      },
+      {
+        "required": [
+          "linked_from"
         ]
       },
       {

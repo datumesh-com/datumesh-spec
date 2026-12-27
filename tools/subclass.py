@@ -320,14 +320,19 @@ class Define:
                 cls, _, to = r["fn"].rpartition("/")
                 if cls == self.name and to != m and "fn_hash" not in r and own_object(r, r["args"]):
                     after[m].add(to)
-        while True:
-            free = [m for m in after if not after[m] & set(after)]
-            if not free:
-                break
-            for m in free:
-                del after[m]
-        if set(after) & set(made):
-            fail("E_CLASS_METHOD", f"the methods {sorted(after)} read each other in a circle (16.3)", sorted(after)[0])
+
+        def reached(m):
+            seen, todo = set(), [m]
+            while todo:
+                new = after.get(todo.pop(), set()) - seen
+                seen |= new
+                todo += new
+            return seen
+        reach = {m: reached(m) for m in after}
+        for m in sorted(made):  # a circle of methods all given by their hashes is not this define's
+            if m in reach[m]:
+                circle = sorted(n for n in reach[m] if m in reach.get(n, ()))
+                fail("E_CLASS_METHOD", f"the methods {circle} read each other in a circle (16.3)", circle[0])
 
     def define(self, made):
         source = dict(self.source, methods=dict(self.given, **{m: canon.function_hash(d) for m, d in made.items()}))

@@ -210,20 +210,40 @@
         "E_WHATIF_UNSUPPORTED",
         "E_WHATIF_NO_SOLUTION",
         "E_LISTED_ELSEWHERE",
-        "E_FILES_DOC"
+        "E_FILES_DOC",
+        "E_FORMULA_UNBOUNDED"
       ],
-      "description": "A code from SPEC.md 10.2 other than E_ENVELOPE; for bad_request, a URI parse code (E_CANON_HEX included, since spec-0.4.2), E_SLICE_AT_CELL, or at a job URL E_JOB_UNKNOWN (5.5); for not_covered, E_NAME_UNBOUND only; for error, none of E_JOB_UNKNOWN, E_SLICE_AT_CELL and E_NAME_UNBOUND. E_FOREIGN_UNAVAILABLE (spec-0.4.3) is an error envelope's only, with detail and HTTP 502. Since spec-0.5.0 not_covered may also carry E_NAMESPACE_SUSPENDED (a refused cross-mesh import, 9.9), never error; bad_request also E_SHORT_ID_AMBIGUOUS, and a call's E_KEY_NORMALISATION and E_KEY_ENCODING, never error. Codes absent from this list (E_ENVELOPE, E_DESCRIBE, E_UNROOTED_INPUT and the eight E_CLASS_* codes) are carried by no envelope. Since spec-0.7.1 not_covered may also carry E_LISTED_ELSEWHERE (with mesh and name), never error; E_FILES_DOC may be an error envelope's, as E_MESH_DOC; E_KEY_NOT_HELD is no protocol envelope's."
+      "description": "A code from SPEC.md 10.2 other than E_ENVELOPE; for bad_request, a URI parse code (E_CANON_HEX included, since spec-0.4.2), E_SLICE_AT_CELL, or at a job URL E_JOB_UNKNOWN (5.5); for not_covered, E_NAME_UNBOUND only; for error, none of E_JOB_UNKNOWN, E_SLICE_AT_CELL and E_NAME_UNBOUND. E_FOREIGN_UNAVAILABLE (spec-0.4.3) is an error envelope's only, with detail and HTTP 502. Since spec-0.5.0 not_covered may also carry E_NAMESPACE_SUSPENDED (a refused cross-mesh import, 9.9), never error; bad_request also E_SHORT_ID_AMBIGUOUS, and a call's E_KEY_NORMALISATION and E_KEY_ENCODING, never error. Codes absent from this list (E_ENVELOPE, E_DESCRIBE, E_UNROOTED_INPUT and the eight E_CLASS_* codes) are carried by no envelope. Since spec-0.7.1 not_covered may also carry E_LISTED_ELSEWHERE (with mesh and name), never error; E_FILES_DOC may be an error envelope's, as E_MESH_DOC; E_KEY_NOT_HELD is no protocol envelope's. Provisional: a bad_request may also carry E_SCHEMA, in the answer to a whatif request only (5.9), and E_FORMULA_UNBOUNDED, at the slice endpoint only (5.6); which endpoint was asked is checked by the procedure."
     },
     "detail": {
-      "description": "spec-0.4.3: with E_FOREIGN_UNAVAILABLE only, and required with it: what failed in reaching the foreign mesh (SPEC.md 5.5).",
-      "enum": [
-        "offline",
-        "network",
-        "dns",
-        "tls",
-        "timeout",
-        "refused"
-      ]
+      "description": "spec-0.4.3: with E_FOREIGN_UNAVAILABLE only, and required with it: what failed in reaching the foreign mesh (SPEC.md 5.5). Provisional: also with the slice endpoint's E_FORMULA_UNBOUNDED, optional, a text saying which argument (5.6).",
+      "type": "string",
+      "maxLength": 1024
+    },
+    "left_out": {
+      "description": "Provisional (SPEC.md 5.6): slice pages of a computed function: how many cells of the page's range gave no member, and how many for each code or outcome. That count is the sum of the reasons, and what a reason may be, are checked by the procedure.",
+      "type": "object",
+      "required": [
+        "count",
+        "reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "reasons": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      }
     },
     "fault": {
       "description": "For not_covered only (spec-0.4.0): the formula evaluation fault that gave the cell no value (SPEC.md 5.5, 15.11). Since spec-0.6.0, E_WHATIF_NO_SOLUTION is the fault of a whatif request with solve (5.9), not a formula fault.",
@@ -494,7 +514,8 @@
           "members",
           "slice",
           "next",
-          "fn_hash"
+          "fn_hash",
+          "left_out"
         ]
       },
       "description": "spec-0.4.2: a page of the slice endpoint (5.6)."
@@ -706,9 +727,20 @@
               "E_KEY_ENCODING",
               "E_WHATIF_UNSUPPORTED",
               "E_WHATIF_NO_SOLUTION",
-              "E_LISTED_ELSEWHERE"
+              "E_LISTED_ELSEWHERE",
+              "E_FORMULA_UNBOUNDED"
             ]
           }
+        },
+        "detail": {
+          "enum": [
+            "offline",
+            "network",
+            "dns",
+            "tls",
+            "timeout",
+            "refused"
+          ]
         }
       },
       "required": [
@@ -795,7 +827,9 @@
             "E_KEY_NORMALISATION",
             "E_KEY_ENCODING",
             "E_WHATIF_UNSUPPORTED",
-            "E_SLICE_MEMBER"
+            "E_SLICE_MEMBER",
+            "E_SCHEMA",
+            "E_FORMULA_UNBOUNDED"
           ]
         }
       },
@@ -806,8 +840,21 @@
         "enum": [
           "outcome",
           "error",
-          "fn_hash"
+          "fn_hash",
+          "detail"
         ]
+      },
+      "if": {
+        "required": [
+          "detail"
+        ]
+      },
+      "then": {
+        "properties": {
+          "error": {
+            "const": "E_FORMULA_UNBOUNDED"
+          }
+        }
       }
     },
     {
