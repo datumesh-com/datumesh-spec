@@ -72,6 +72,12 @@
     "facets": {
       "$ref": "defs.schema.json#/$defs/facets",
       "description": "Since the classes round (C2, 16.8): the class's facets, when its catalogue entry has them."
+    },
+    "linked_from": {
+      "description": "Provisional (16.8): the classes that point at this one. A client need not check its inside."
+    },
+    "from_parent": {
+      "description": "Provisional (16.8): the methods define rebuilt, each with the parent's method. A client need not check its inside."
     }
   },
   "$defs": {

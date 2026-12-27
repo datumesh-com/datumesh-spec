@@ -5,7 +5,7 @@
 The outputs (ASTs, bodies, hashes, lineages, fuel) are what tools/formula.py, tools/canon.py and tools/subclass.py
 give. Every figure and every code is also stated here by hand, from the text, and the build fails when the two differ.
 
-    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,describe,receipt,whatif-cells,invalid}/*layer-*
+    python3 tools/gen_vectors_class_layer.py         # write vectors/{subclass,formula,formula-eval,class,describe,receipt,envelope,whatif-cells,invalid}/*layer-*
     python3 -c "import gen_vectors_class_layer"       # (from tools/) build them in memory: VECTORS
 
 A kind of its own, `subclass`: `input` is a class as its author writes it (16.1; a method is a function hash or
@@ -473,6 +473,20 @@ value("group-count", "Two dates, so two groups.", b,
       "count(group(@invoice/net(no: *), follow(@invoice/doc(no: *), @doc_date(doc: *)), max))", num("2"))
 value("group-member-without-by", "A member with no value to group by is absent, never left out.", b,
       "count(group(@invoice/net(no: *), @paid(no: *), sum))", None, error="E_FORMULA_ABSENT")
+body("group-by-object-and-plain", "The key by holds what by's values hold: customers on one side, plain strings on the other, never "
+     "equal.", b, "sum(group(@invoice/net(no: *), @invoice/customer(no: *), sum) + "
+     "group(@invoice/net(no: *), @invoice/doc(no: *), sum))", error="E_FORMULA_JOIN")
+unnamed = books()
+followed = F.define(f"{H}/q", sig([], COUNT), unnamed.full("count(follow(@invoice/customer(no: *), @customer/name(id: *)))"),
+                    unnamed.env("q", sig([], COUNT)))
+del unnamed.cl[f"{H}/customer"]
+cell("follow-class-not-bound", "The link's class is looked at when the formula is defined and never at evaluation: here it is no "
+     "longer bound, and the keys say all that is needed.", unnamed, "q", num("3"), {}, extra=[(f"{H}/q", followed)])
+wrong = books().put("paid", text("50"), no=text("i2"))
+value("stored-other-type", "A text recorded for a function that returns a number, before 8.1 refused it: the evaluation does not go "
+      "on with it.", wrong, 'if @paid(no: "i2") = 50 then 1 else 0', None, error="E_RETURN_TYPE")
+value("stored-other-type-in-a-slice", "One such member among good ones: no fault, so otherwise does not catch it.", wrong,
+      "otherwise(sum(@paid(no: *)), 0)", None, error="E_RETURN_TYPE")
 value("object-equals-this", "The net of the invoices whose customer is this one: 100 + 300.", b,
       "sum(for_each(@invoice/net(no: *), filter(@invoice/customer(no: *), c -> c = this)))", num("400"), [("id", S)],
       {"id": text("c1")}, method_of="customer")
@@ -541,6 +555,16 @@ add("describe/layer-class-inherited", "describe", "Each inherited method's fn is
 add("invalid/describe-layer-class-inherited-other-method", "describe", "The method net with the fn of another method.",
     "E_DESCRIBE", input=answer(net=f"{H}/invoice/gross"))
 
+# The two members a class answer may have besides: from_parent and linked_from.
+said = json.loads(answer())
+said.update({"from_parent": {"gross": f"{H}/invoice/gross"}, "linked_from": [{"class": f"{H}/payment", "method": "note"}]})
+add("describe/layer-class-from-parent-linked-from", "describe", "A class answer with from_parent and linked_from: they are the "
+    "mesh's statement, and a client need not check what is in them.", input=json.dumps(said, indent=2))
+add("invalid/describe-layer-function-linked-from", "describe", "linked_from is a class answer's member: a function answer with it "
+    "is refused, as with any member of another kind.", "E_DESCRIBE", input=json.dumps(
+        {"args": {"no": S}, "fn": f"{H}/invoice/net", "fn_hash": h(sub.fn[f"{H}/invoice/net"]), "kind": "function",
+         "linked_from": [{"class": f"{H}/payment", "method": "note"}], "returns": ONE}, indent=2))
+
 GROSS, NET = "@invoice/gross(no: *)", "@invoice/net(no: *)"
 body("for-each-fill", "A slice of a computed method over its class's keys is filled with the class's list at define.", b,
      f"sum({GROSS})", prints=f"sum(for_each({GROSS}, {NET}))")
@@ -582,10 +606,10 @@ def items(**asof):
             for said, cell, value in CELLS]
 
 
-def cells(name, why, body, error=None, status=200, asof=gv.ASOF, **out):
+def cells(name, why, body, error=None, status=200, asof=gv.ASOF, asked=ASKED, **out):
     out = dict(out) if asof is None else dict(out, asof=asof)
     add(("invalid/layer-whatif-cells-" if error else "whatif-cells/layer-") + name, "whatif-cells", why, error,
-        input=json.dumps(body, indent=2), status=status, keys=gv.ALL_KEYS, cells=ASKED, overrides=g60.OV_TWO, **out)
+        input=json.dumps(body, indent=2), status=status, keys=gv.ALL_KEYS, cells=asked, overrides=g60.OV_TWO, **out)
 
 
 SCENARIO = {"outcome": "scenario"}
@@ -655,6 +679,41 @@ cells("lists-missed-not-covered", "lists_missed stands only beside a scenario.",
       "E_ENVELOPE")
 cells("item-unknown-member", "An item has no member but lists_missed besides its three.",
       [dict(OK2[0], note="x"), OK2[1]], "E_ENVELOPE")
+
+
+cells("no-cell-refused", "A request with an empty cells is malformed: E_SCHEMA, which the answer to a whatif request may carry.",
+      {"error": "E_SCHEMA", "outcome": "bad_request"}, status=400, outcome="bad_request", asked=[])
+cells("no-cell-answered", "An answer to a request of no cell.", [], "E_ENVELOPE", asked=[])
+
+# ---------------------------------------------------------------------------
+# 5.5, 5.6 (provisional): the two codes of a bad_request that one endpoint alone carries, and a page's left_out.
+
+
+def envelope(name, why, body, request, error=None, status=200, **out):
+    add(("invalid/envelope-layer-" if error else "envelope/layer-") + name, "envelope", why, error,
+        input=json.dumps(body, indent=2), status=status, keys=gv.ALL_KEYS, request=request, **out)
+
+
+def page(count, **reasons):
+    return gv.slice_page([gv.M(gv.R_CHF), gv.M(gv.R_GBP)], left_out={"count": count, "reasons": reasons})
+
+
+CELL_REQUEST = {"asof": gv.ASOF, "cell_id": canon.cell_id(g60.CONVERT_CELL)}
+UNBOUNDED = {"detail": "the argument quote has no extent", "error": "E_FORMULA_UNBOUNDED", "outcome": "bad_request"}
+MALFORMED = {"error": "E_SCHEMA", "outcome": "bad_request"}
+envelope("slice-left-out", "A page that says how many cells of its range gave no member, and why: two faults and one outcome.",
+         page(3, E_FORMULA_DIV_ZERO=2, not_covered=1), gv.SLICE_REQUEST, outcome="ok",
+         results=[{"outcome": "ok", "receipt_hash": canon.receipt_hash(r), "trust": "primary"} for r in (gv.R_CHF, gv.R_GBP)])
+envelope("slice-left-out-not-the-sum", "count is the sum of the reasons.", page(4, E_FORMULA_DIV_ZERO=2, not_covered=1),
+         gv.SLICE_REQUEST, "E_ENVELOPE")
+envelope("slice-left-out-zero", "left_out is absent when none was left out, never a count of 0.", page(0), gv.SLICE_REQUEST,
+         "E_ENVELOPE")
+envelope("slice-unbounded", "A computed function's slice whose cells cannot be listed: the code, and a text that says why.",
+         UNBOUNDED, gv.SLICE_REQUEST, status=400, outcome="bad_request")
+envelope("cell-unbounded", "E_FORMULA_UNBOUNDED is the slice endpoint's: refused in the answer to a cell request.", UNBOUNDED,
+         CELL_REQUEST, "E_ENVELOPE", status=400)
+envelope("cell-schema", "E_SCHEMA answers a whatif request: refused in the answer to a cell request without overrides.", MALFORMED,
+         CELL_REQUEST, "E_ENVELOPE", status=400)
 
 
 def main():

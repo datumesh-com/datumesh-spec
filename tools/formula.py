@@ -65,6 +65,8 @@ CATCHABLE = ("E_FORMULA_EMPTY", "E_FORMULA_ABSENT")
 CLASS_CODES = ("E_CLASS_PARENT",)
 # spec-0.6.0 (C3): the request lexer's code for a run that is no token of a request (5.8), E_PARSE_URI.
 REQUEST_CODES = ("E_PARSE_URI",)
+# Provisional: a code of 10.2 that an evaluation can fail with: a stored value of another type than declared (8.1).
+VALUE_CODES = ("E_RETURN_TYPE",)
 
 
 def _no_value(e):
@@ -76,7 +78,7 @@ def _no_value(e):
 
 class FormulaError(Exception):
     def __init__(self, code, detail="", token=None):
-        assert code in CODES or code in CLASS_CODES or code in REQUEST_CODES, code
+        assert code in CODES or code in CLASS_CODES + REQUEST_CODES + VALUE_CODES, code
         self.code, self.detail, self.token = code, detail, token
         super().__init__(f"{code}: {detail}")
 
@@ -1269,7 +1271,7 @@ def _literal_node(decl):
 
 def _view_fill(name, decl, env):
     """The enclosing function's own argument, for a marked one a read leaves out (7, provisional, the class layer)."""
-    if not decl.get("view") or env is None or env.get("stored_body") or "signature" not in env:
+    if not decl.get("view") or env is None or env.get("stored_body") or env.get("evaluating") or "signature" not in env:
         return None
     own = env["signature"]["args"].get(name, {})
     if not own.get("view") or own["type"] != decl["type"] or own.get("unit") != decl.get("unit"):
@@ -2612,13 +2614,20 @@ class Checker:
             fail("E_FORMULA_UNIT_UNKNOWN", "group(): the unit of by's values varies by member")
         elem = self.agg_result(args[2]["name"], s.elem)
         keys = {k: v for k, v in s.keys.items() if k not in b.keys}
-        keys["by"] = Key(b.elem.kind, b.elem.unit if b.elem.kind == "number" else None, False, integer=b.elem.integer)
+        # What the key by holds is what by's values hold (15.13 "Keys that can never be equal"): the classes of a link,
+        # a plain string, or nothing known where an expression hides a link.
+        holds = ()
+        if self.defining and b.elem.kind == "string":
+            classes = _link_classes(args[1], self.env, self.lets)
+            holds = tuple(classes) if classes else () if _hides_classes(args[1], self.env, self.lets) else ("",)
+        keys["by"] = Key(b.elem.kind, b.elem.unit if b.elem.kind == "number" else None, False, integer=b.elem.integer,
+                         holds=holds)
         return Ty("slice", elem=elem, keys={k: keys[k] for k in canon.keys_in_order(keys)})
 
     def b_follow(self, node, scope, args, named):
         """15.13 'Following a recorded link' (provisional): link is a slice of strings, target a read of a stored
         function with an open argument; the result has the keys of link and the type and unit of target."""
-        if _link_classes(args[0], self.env, self.lets) is None and _hides_classes(args[0], self.env, self.lets):
+        if self.defining and _link_classes(args[0], self.env, self.lets) is None and _hides_classes(args[0], self.env, self.lets):
             fail("E_FORMULA_JOIN", "follow(): the link's expression hides the classes of a recorded link beneath it; "
                  "use the recorded link itself (a let may bind it)")
         link = self.slice_arg(args[0], scope, "follow()")
@@ -2636,7 +2645,7 @@ class Checker:
         sig = callee["signature"]["args"]
         classes = _link_classes(args[0], self.env, self.lets)
         if classes is not None:
-            for c in classes:
+            for c in classes if self.defining else ():  # at evaluation no class is looked up (15.13)
                 desc = _class_of(self.env, c)
                 if desc is None:
                     fail("E_FORMULA_UNRESOLVED", f"{c} has no binding")
@@ -2653,7 +2662,7 @@ class Checker:
             opened = [n for n, a in target["args"].items() if a["node"] in ("open", "range")]
             if len(opened) != 1 or sig[opened[0]]["type"] != "string":
                 fail("E_FORMULA_JOIN", "follow(): a plain link needs a target with one open string argument")
-            if sig[opened[0]].get("classes"):
+            if self.defining and sig[opened[0]].get("classes"):
                 fail("E_FORMULA_JOIN", "follow(): a plain link never equals the key of an object")
         self.ann[("follow", id(node))] = classes
         return Ty("slice", elem=t.elem, keys=link.keys)
@@ -3602,7 +3611,7 @@ class World:
             if a is None or a.withdrawn:  # spec-0.7.0 (R1): a withdrawn cell has no value, read alone
                 fail("E_FORMULA_NOT_COVERED", f"{fq} has no value as of {asof}")
             self.receipts[a.hash] = a.text
-            return a
+            return of_declared_type(descriptor, fq, a)
         if lang != "formula":
             fail("E_FORMULA_UNSUPPORTED", f"no runtime for lang {lang}")
         key = (cid, asof)
@@ -3646,6 +3655,15 @@ class World:
 
 # ---------------------------------------------------------------------------
 # Evaluation (SPEC 15.12, 15.13)
+
+
+def of_declared_type(descriptor, fq, a):
+    """8.1 (provisional): the evaluation does not go on with a stored value of another type than its function declares."""
+    returns = descriptor["signature"]["returns"]
+    declared = returns if isinstance(returns, str) else returns["type"]
+    if a.receipt["type"] != declared:
+        fail("E_RETURN_TYPE", f"{fq} returns {declared}, and the value recorded is a {a.receipt['type']}")
+    return a
 
 
 def check_keys(descriptor, args):
@@ -4015,6 +4033,8 @@ class Context:
         for _, a in members:
             self.times.append((a.tx, a.asof))
         world.manifests[entry] = json.dumps(manifest(obj, hashes), ensure_ascii=False)
+        for _, a in members:
+            of_declared_type(descriptor, ref.fq, a)
         return Mat(keys, kinds, [(key, a.value) for key, a in members], ref.ty.elem)
 
     def enumerate(self, descriptor, pattern, keys, kinds):
@@ -4475,6 +4495,8 @@ class Context:
         for a in versions:
             self.times.append((a.tx, a.asof))
             self.world.receipts[a.hash] = a.text
+            if not a.withdrawn:
+                of_declared_type(descriptor, fq, a)
         self.world.manifests[entry] = json.dumps(manifest(obj, hashes), ensure_ascii=False)
         return Mat(["tx"], ["instant"], [((a.tx,), a.value) for a in versions if not a.withdrawn],
                    self.ty(node).elem)
