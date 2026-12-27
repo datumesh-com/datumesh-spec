@@ -123,7 +123,7 @@ def body(name, description, source, ret=COUNT, args=day, error=None):
 
 
 COUNT_OF_DAY = "count(where(@date(id: *), d))"
-SUM_OF_DAY = "sum(over(@amount(id: *), where(@date(id: *), d)))"
+SUM_OF_DAY = "sum(for_each(@amount(id: *), where(@date(id: *), d)))"
 
 
 def world(source, ret, receipts, args=day):
@@ -159,7 +159,7 @@ def value(name, description, receipts, want=None, on=D1, source=COUNT_OF_DAY, re
 
 a1, b1, c1 = rec("date", date(D1), T1, id="a"), rec("date", date(D1), T2, id="b"), rec("date", date(D2), T3, id="c")
 body("count", "The rows dated one day: the canonical body is as written.", COUNT_OF_DAY)
-body("over", "The other column of those rows.", SUM_OF_DAY, EUR)
+body("for-each", "The other column of those rows.", SUM_OF_DAY, EUR)
 body("range", "A range of the key beside the value.", 'count(where(@date(id: ["a".."b"]), d))')
 # Fuel by hand (15.12): the nodes count, where, the read and d are 4; the slice read is 1 + the 2 rows found; count over them 2.
 value("two-of-three", "a and b are dated D1, c D2. The entry lists a and b alone, and c counts for nothing: tx and asof are b's.",
@@ -172,7 +172,7 @@ value("none", "No row on D3, and none ever: an empty slice, whose entry says so.
 value("range", "Of the keys a to b.", [a1, b1, c1], "2", source='count(where(@date(id: ["a".."b"]), d))', tx=T2, receipt_asof=T2)
 value("range-leaves-out", "a has the date and lies outside the range of the key.", [a1, b1, c1], "1",
       source='count(where(@date(id: ["b".."c"]), d))', tx=T2, receipt_asof=T2)
-value("over-none", "The amounts at no rows: two empty entries, and a sum of 0, not a fault.", [a1, b1, rec("amount", num("10"), T1, id="a")],
+value("for-each-none", "The amounts at no rows: two empty entries, and a sum of 0, not a fault.", [a1, b1, rec("amount", num("10"), T1, id="a")],
       "0", on=D3, source=SUM_OF_DAY, ret=EUR, listed=[("date", date(D3), []), ("amount", None, [])], tx=F.MIN_INSTANT,
       receipt_asof=BOUND, fuel=6 + 1 + 1 + 0)
 value("bound-key", "One key bound, one open: the lines of document x with this text.",
@@ -180,14 +180,14 @@ value("bound-key", "One key bound, one open: the lines of document x with this t
        rec("line", text("t"), T2, doc="y", no="1")], "1", source='count(where(@line(doc: "x", no: *), "t"))', args={}, decl={},
       tx=T1, receipt_asof=T1)
 am = [rec("amount", num(v), T1, id=k) for k, v in (("a", "10"), ("b", "5"), ("c", "7"))]
-value("over-reads-only-these", "The amounts at the rows of D1: the second entry is the amounts' slice with two members, not three.",
+value("for-each-reads-only-these", "The amounts at the rows of D1: the second entry is the amounts' slice with two members, not three.",
       [a1, b1, c1] + am, "15", source=SUM_OF_DAY, ret=EUR,
       listed=[("date", date(D1), [a1, b1]), ("amount", None, [am[0], am[1]])], tx=T2, receipt_asof=T2,
       fuel=6 + 3 + 3 + 2)
-value("over-with-a-filter", "One list that is not written as a where: the whole slice is read and listed, as for any over.",
-      [a1, b1, c1] + am, "15", source="sum(over(@amount(id: *), filter(where(@date(id: *), d), x -> true)))", ret=EUR,
+value("for-each-with-a-filter", "One list that is not written as a where: the whole slice is read and listed, as for any for_each.",
+      [a1, b1, c1] + am, "15", source="sum(for_each(@amount(id: *), filter(where(@date(id: *), d), x -> true)))", ret=EUR,
       listed=[("date", date(D1), [a1, b1]), ("amount", None, am)], tx=T2, receipt_asof=T2)
-value("over-row-without-amount", "b is dated D1 and has no amount: absent, never a smaller sum.", [a1, b1, am[0]], source=SUM_OF_DAY,
+value("for-each-row-without-amount", "b is dated D1 and has no amount: absent, never a smaller sum.", [a1, b1, am[0]], source=SUM_OF_DAY,
       ret=EUR, error="E_FORMULA_ABSENT")
 value("number", "Equal by value, in the function's unit.", am, "1", source="count(where(@amount(id: *), 5 EUR))", args={}, decl={},
       tx=T1, receipt_asof=T1)

@@ -1909,14 +1909,14 @@ def shape_class(d, path="$"):
         if k in d and (not isinstance(d[k], list) or not d[k] or not all(isinstance(x, str) for x in d[k])):
             fail("E_SCHEMA", f"{k} is a non-empty array of strings", f"{path}.{k}")
     if "extent" in d:
-        _shape_object(d["extent"], (), ("exists", "from", "keys"), f"{path}.extent")
+        _shape_object(d["extent"], (), ("exists", "keys", "objects_from"), f"{path}.extent")
         if not d["extent"]:
-            fail("E_SCHEMA", "extent names exists, keys or from", f"{path}.extent")
+            fail("E_SCHEMA", "extent names exists, keys or objects_from", f"{path}.extent")
         for k, x in d["extent"].items():
-            if k != "from":
+            if k != "objects_from":
                 _shape_str(d["extent"], k, f"{path}.extent")
             elif not isinstance(x, list) or not x or not all(isinstance(m, str) for m in x):
-                fail("E_SCHEMA", "from is a non-empty array of method names", f"{path}.extent.from")
+                fail("E_SCHEMA", "objects_from is a non-empty array of method names", f"{path}.extent.objects_from")
 
 
 def check_class(d, path="$"):
@@ -1984,15 +1984,15 @@ def check_class(d, path="$"):
         fail("E_CLASS_MEMBER", f"lookup names a method: {d['lookup']!r}", f"{path}.lookup")
     if "extent" in d:
         for k in sorted(d["extent"]):
-            if k != "from":
+            if k != "objects_from":
                 check_hex(d["extent"][k], 64, f"{path}.extent.{k}")
-        if "from" in d["extent"]:  # provisional, the class layer (16.1)
-            names, p = d["extent"]["from"], f"{path}.extent.from"
+        if "objects_from" in d["extent"]:  # provisional, the class layer (16.1)
+            names, p = d["extent"]["objects_from"], f"{path}.extent.objects_from"
             for m in names:
                 check_name(m, p)
             check_set(names, p)
             if "keys" in d["extent"]:
-                fail("E_CLASS_MEMBER", "from and keys are two lists of the same objects", p)
+                fail("E_CLASS_MEMBER", "objects_from and keys are two lists of the same objects", p)
             for m in names:  # a class with a parent may name an inherited method: define looks at the flattened ones
                 if "parent" not in d and m not in d["methods"]:
                     fail("E_CLASS_MEMBER", f"from names a method of the class: {m!r}", p)
@@ -2110,14 +2110,14 @@ def define_class(name, desc, env):
         if m.startswith("by_") and m[3:] in flat.get("inverse", []) \
                 and not (isinstance(ret, dict) and ret.get("classes") == [name]):
             fail("E_CLASS_METHOD", f"{m} returns a key of this class", p)
-    for m in flat.get("extent", {}).get("from", []):  # provisional, the class layer (16.1)
+    for m in flat.get("extent", {}).get("objects_from", []):  # provisional, the class layer (16.1)
         fd = functions.get(flat["methods"].get(m, ""))
         if fd is None or m == flat.get("lookup") or fd["code"]["lang"] != "stored" \
                 or fd["signature"].get("order") != order \
                 or not all(_key_matches(keys[k], fd["signature"]["args"][k], rule=True) for k in order):
-            fail("E_CLASS_MEMBER", f"extent.from: {m} is a stored method that takes exactly the class keys",
-                 "$.extent.from")
-    for k in sorted(set(flat.get("extent", {})) - {"from"}):
+            fail("E_CLASS_MEMBER", f"extent.objects_from: {m} is a stored method that takes exactly the class keys",
+                 "$.extent.objects_from")
+    for k in sorted(set(flat.get("extent", {})) - {"objects_from"}):
         fd = functions.get(flat["extent"][k])
         if fd is None or fd["signature"].get("order") != order or set(fd["signature"]["args"]) != set(order) \
                 or fd["signature"]["returns"] != "boolean":
@@ -3655,6 +3655,13 @@ def check_batch(status, body, keyenv, requests):
         path = f"$[{i}]"
         if not isinstance(item, dict) or set(item) != {"envelope", "status"}:
             fail("E_ENVELOPE", "an item is {envelope, status}", path)
+    return {"results": _check_items(batch, keyenv, requests)}
+
+
+def _check_items(batch, keyenv, requests):
+    """The items of a 200 batch: every status first, then each item's envelope against its request."""
+    for i, item in enumerate(batch):
+        path = f"$[{i}]"
         st = item["status"]
         if not isinstance(st, JsonInteger) or not _INTEGER.fullmatch(st.text) or not 100 <= int(st.text) <= 599:
             fail("E_ENVELOPE", "an item's status is an HTTP status code, an integer", f"{path}.status")
@@ -3665,6 +3672,67 @@ def check_batch(status, body, keyenv, requests):
             results.append({k: got[k] for k in ("outcome", "receipt_hash", "trust") if k in got})
         except DatumeshError as e:
             results.append({"error": e.code})
+    return results
+
+
+def _check_lists_missed(lists, path):
+    """The form of an item's `lists_missed` (5.9, provisional): the lists the overrides do not reach. What it says is the
+    mesh's statement and is not checked."""
+    if not isinstance(lists, list) or not lists:
+        fail("E_ENVELOPE", "lists_missed is a non-empty array", path)
+    ids = []
+    for i, n in enumerate(lists):
+        p = f"{path}[{i}]"
+        if not isinstance(n, dict) or set(n) != {"list", "not_added", "not_removed"}:
+            fail("E_ENVELOPE", "a list missed is {list, not_added, not_removed}", p)
+        try:
+            check_slice(n["list"], f"{p}.list")
+            if _is_version_slice(n["list"]):
+                fail("E_ENVELOPE", "a list missed is a slice of cells", f"{p}.list")
+            ids.append(slice_id(n["list"]))
+            for k in ("not_added", "not_removed"):
+                if not isinstance(n[k], list):
+                    fail("E_ENVELOPE", f"{k} is an array of cells", f"{p}.{k}")
+                for j, c in enumerate(n[k]):
+                    check_cell(c, f"{p}.{k}[{j}]")
+                    if SLICE in c["args"].values():
+                        fail("E_ENVELOPE", "a member of a list is one cell, not a slice", f"{p}.{k}[{j}]")
+                own = [cell_id(c) for c in n[k]]
+                if own != sorted(set(own)):
+                    fail("E_ENVELOPE", "the cells are sorted by cell id, each once", f"{p}.{k}")
+        except DatumeshError as e:
+            fail("E_ENVELOPE", f"lists_missed: {e.code}", p)
+        if not n["not_added"] and not n["not_removed"]:
+            fail("E_ENVELOPE", "a list missed names a cell", p)
+    if ids != sorted(set(ids)):
+        fail("E_ENVELOPE", "the lists are sorted by slice id, each once", path)
+
+
+def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
+    """The answer to a whatif request of several cells (5.9, provisional): 200 with a JSON array, one item per cell in
+    request order, each {"envelope", "request", "status"[, "lists_missed"]}, its request the text sent; or a refusal of
+    them all, one envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
+    (check_batch), every request having the same overrides and asof; the scenarios state one asof."""
+    requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **({} if asof is None else {"asof": asof}))
+                for c in cells]
+    if status != 200:
+        return check_batch(status, body, keyenv, requests)
+    items = parse_json(body, keep_integer_text=True)
+    if not isinstance(items, list) or len(items) != len(cells):
+        fail("E_ENVELOPE", "the answer is an array with one item per cell", "$")
+    for i, (item, cell) in enumerate(zip(items, cells)):
+        if not isinstance(item, dict) or set(item) - {"lists_missed"} != {"envelope", "request", "status"}:
+            fail("E_ENVELOPE", "an item is {envelope, request, status[, lists_missed]}", f"$[{i}]")
+        if item["request"] != cell["request"]:
+            fail("E_ENVELOPE", "an item's request is the text sent, in request order", f"$[{i}].request")
+        if "lists_missed" in item:
+            if not isinstance(item["envelope"], dict) or item["envelope"].get("outcome") != "scenario":
+                fail("E_ENVELOPE", "lists_missed stands only beside a scenario", f"$[{i}].lists_missed")
+            _check_lists_missed(item["lists_missed"], f"$[{i}].lists_missed")
+    results = _check_items([{k: v for k, v in item.items() if k != "lists_missed"} for item in items], keyenv, requests)
+    said = {item["envelope"]["scenario"]["asof"] for item, r in zip(items, results) if r.get("outcome") == "scenario"}
+    if len(said) > 1:
+        fail("E_ENVELOPE", "the cells of one request are read as of one instant", "$")
     return {"results": results}
 
 
@@ -4344,6 +4412,9 @@ def run_vector(vec):
             return {"unit": resolved_unit(obj["descriptor"], obj["cell"])}
         if kind == "envelope":
             return check_envelope(vec["status"], vector_input(vec), vec["keys"], vec["request"])
+        if kind == "whatif-cells":
+            return check_whatif_cells(vec["status"], vector_input(vec), vec["keys"], vec["cells"], vec["overrides"],
+                                      vec.get("asof"))
         if kind == "batch":
             return check_batch(vec["status"], vector_input(vec), vec["keys"], vec["requests"])
         if kind == "call":
@@ -4425,7 +4496,7 @@ OUTPUT_FIELDS = ("canonical", "sha256", "object", "uri", "https", "key_id", "key
                  "declarations", "licence", "reason", "entitled",  # spec-0.4.3
                  "decoded", "resolved", "flattened", "class_hash", "object_id",  # spec-0.5.0
                  "files", "binding", "picked",  # spec-0.7.1
-                 "methods", "rebuilt_from")  # the class layer
+                 "methods", "from_parent")  # the class layer
 
 
 def check_vector(vec):

@@ -36,6 +36,7 @@
         "mesh",
         "call",
         "batch",
+        "whatif-cells",
         "licence",
         "entitlement",
         "define",
@@ -620,6 +621,26 @@
       },
       "description": "spec-0.4.2, batch vectors: one request description per item, in order."
     },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "cell_id",
+          "request"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cell_id": {
+            "$ref": "defs.schema.json#/$defs/hex64"
+          },
+          "request": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Provisional (5.9), whatif-cells vectors: the cells of the request in order, each its text as sent and its id."
+    },
     "licences": {
       "type": "array",
       "items": {
@@ -795,9 +816,9 @@
         }
       }
     },
-    "rebuilt_from": {
+    "from_parent": {
       "type": "object",
-      "description": "Provisional (the class layer), subclass vectors: as the class answer's rebuilt_from (16.8).",
+      "description": "Provisional (the class layer), subclass vectors: as the class answer's from_parent (16.8).",
       "additionalProperties": {"type": "string"}
     }
   },
