@@ -1,7 +1,7 @@
 {
-  "id": "mesh/whatif-list-every-list",
+  "id": "mesh/whatif-rule-as-if-recorded",
   "kind": "mesh",
-  "description": "whatif-lists: The mesh says that its what-ifs reach every list.",
+  "description": "whatif-lists: The mesh says that its what-ifs give what the books would give.",
   "valid": true,
   "host": "mesh.example.org",
   "env": {
@@ -14,7 +14,7 @@
     "mesh": {
       "https": {
         "status": 200,
-        "body": "{\n  \"bindings\": \"https://mesh.example.org/bindings\",\n  \"endpoints\": {\n    \"cell\": \"https://mesh.example.org/cell/{cell}\",\n    \"descriptor\": \"https://mesh.example.org/descriptor/{hash}\",\n    \"jobs\": \"https://mesh.example.org/jobs/{job}\",\n    \"manifest\": \"https://mesh.example.org/manifest/{slice_id}/{members_hash}\",\n    \"receipt\": \"https://mesh.example.org/receipt/{hash}\",\n    \"whatif\": \"https://mesh.example.org/whatif\"\n  },\n  \"host\": \"mesh.example.org\",\n  \"proto\": \"datumesh/1\",\n  \"whatif\": \"every_list\"\n}"
+        "body": "{\n  \"bindings\": \"https://mesh.example.org/bindings\",\n  \"endpoints\": {\n    \"cell\": \"https://mesh.example.org/cell/{cell}\",\n    \"descriptor\": \"https://mesh.example.org/descriptor/{hash}\",\n    \"jobs\": \"https://mesh.example.org/jobs/{job}\",\n    \"manifest\": \"https://mesh.example.org/manifest/{slice_id}/{members_hash}\",\n    \"receipt\": \"https://mesh.example.org/receipt/{hash}\",\n    \"whatif\": \"https://mesh.example.org/whatif\"\n  },\n  \"host\": \"mesh.example.org\",\n  \"proto\": \"datumesh/1\",\n  \"whatif_rule\": \"as_if_recorded\"\n}"
       }
     }
   },
@@ -27,5 +27,5 @@
     "receipt": "https://mesh.example.org/receipt/{hash}",
     "whatif": "https://mesh.example.org/whatif"
   },
-  "whatif": "every_list"
+  "whatif_rule": "as_if_recorded"
 }

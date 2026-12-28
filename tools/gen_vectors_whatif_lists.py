@@ -9,7 +9,7 @@ and the build fails when the two differ.
     python3 -c "import gen_vectors_whatif_lists"  # (from tools/) build them in memory: VECTORS
 
 They are of the kind `checks` (16.10), whose worlds take overrides; the checks are beside the point in most of them. The form
-of `new_cells` is in tools/gen_vectors_class_layer.py, with the other whatif-cells vectors.
+of `not_recorded` is in tools/gen_vectors_class_layer.py, with the other whatif-cells vectors.
 
 The world: `amount` (account, day, n) is recorded, r1 = 100 (1200, 1 March), r2 = 10 (1300, 1 March), r3 = 5 (1200, 2 March); r5 = 77 (1200, 3 March) was recorded and is withdrawn.
 `dated` and `priced` are two columns of rows. `invoice` is a class whose invoices are those with a recorded `net`.
@@ -231,12 +231,12 @@ case("members-agree", "Two member lists that both have the row, with one value: 
 # The mesh document says which rule the mesh follows (9.6).
 ENDPOINTS = {k: v for k, v in gv.MESH_ENDPOINTS.items() if k in canon.MESH_REQUIRED} | {"whatif": f"{gv.MB}/whatif"}
 for name, why, value, out in [
-    ("every-list", "The mesh says that its what-ifs reach every list.", "every_list", {"whatif": "every_list"}),
+    ("as-if-recorded", "The mesh says that its what-ifs give what the books would give.", "as_if_recorded", {"whatif_rule": "as_if_recorded"}),
     ("another-word", "Another value is read as the older rule, and the document stands.", "some_lists", {}),
-    ("not-a-string", "Whatever it is.", {"every_list": True}, {}),
+    ("not-a-string", "Whatever it is.", {"as_if_recorded": True}, {}),
 ]:
-    add(f"mesh/whatif-list-{name}", "mesh", why, host=gv.MESH_HOST,
-        env=gv.mesh_env(gv.mesh_doc() | {"endpoints": ENDPOINTS, "whatif": value}), bindings=f"{gv.MB}/bindings", endpoints=ENDPOINTS, **out)
+    add(f"mesh/whatif-rule-{name}", "mesh", why, host=gv.MESH_HOST,
+        env=gv.mesh_env(gv.mesh_doc() | {"endpoints": ENDPOINTS, "whatif_rule": value}), bindings=f"{gv.MB}/bindings", endpoints=ENDPOINTS, **out)
 
 
 def main():

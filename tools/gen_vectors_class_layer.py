@@ -634,19 +634,19 @@ cells("two-instants", "No asof was sent, and the two say different instants.",
       [OK2[0], items(asof="2024-03-16T09:00:01.000000Z")[1]], "E_ENVELOPE", asof=None)
 
 
-# The cells that are not recorded (5.9, provisional): `new_cells` and `new_cells_total`, the form only.
+# The cells that are not recorded (5.9, provisional): `not_recorded` and `not_recorded_total`, the form only.
 def new(item, calls, **more):
-    return dict(item, new_cells=calls, **more)
+    return dict(item, not_recorded=calls, **more)
 
 
 NEW = [f'rates.example.org/fx_rate(base: "EUR", date: 2024-03-{d}, quote: "USD")' for d in range(10, 21)]
-cells("new-cells", "Each item names the one cell that is not recorded.", [new(i, NEW[:1]) for i in OK2], results=[SCENARIO, SCENARIO])
-cells("new-cells-order", "Two, in the order in which the request gave them, which need not be that of their text.",
+cells("not-recorded", "Each item names the one cell that is not recorded.", [new(i, NEW[:1]) for i in OK2], results=[SCENARIO, SCENARIO])
+cells("not-recorded-order", "Two, in the order in which the request gave them, which need not be that of their text.",
       [new(i, NEW[1::-1]) for i in OK2], results=[SCENARIO, SCENARIO])
-cells("new-cells-ten", "Ten are all of them: no total.", [new(i, NEW[:10]) for i in OK2], results=[SCENARIO, SCENARIO])
-cells("new-cells-total", "Of 25, the first ten and the number of all.", [new(i, NEW[:10], new_cells_total=25) for i in OK2],
+cells("not-recorded-ten", "Ten are all of them: no total.", [new(i, NEW[:10]) for i in OK2], results=[SCENARIO, SCENARIO])
+cells("not-recorded-total", "Of 25, the first ten and the number of all.", [new(i, NEW[:10], not_recorded_total=25) for i in OK2],
       results=[SCENARIO, SCENARIO])
-cells("new-cells-beside-a-fault", "The item without a scenario has none.", [FAULT, new(OK2[1], NEW[:1])],
+cells("not-recorded-beside-a-fault", "The item without a scenario has none.", [FAULT, new(OK2[1], NEW[:1])],
       results=[{"outcome": "not_covered"}, SCENARIO])
 for name, why, item in [
     ("empty", "It is absent when every cell is recorded.", new(OK2[0], [])),
@@ -656,13 +656,13 @@ for name, why, item in [
     ("not-a-call", "Each is the text of a call, not a cell object.", new(OK2[0], [g60.FX_CELL])),
     ("empty-call", "And not empty.", new(OK2[0], [""])),
     ("not-covered", "It stands only beside a scenario.", new(FAULT, NEW[:1])),
-    ("total-of-ten", "The total stands there only when there are more than ten.", new(OK2[0], NEW[:10], new_cells_total=10)),
-    ("total-of-nine-named", "With a total, ten are named.", new(OK2[0], NEW[:9], new_cells_total=25)),
-    ("total-alone", "The total stands beside the calls.", dict(OK2[0], new_cells_total=25)),
-    ("total-text", "The total is an integer.", new(OK2[0], NEW[:10], new_cells_total="25")),
+    ("total-of-ten", "The total stands there only when there are more than ten.", new(OK2[0], NEW[:10], not_recorded_total=10)),
+    ("total-of-nine-named", "With a total, ten are named.", new(OK2[0], NEW[:9], not_recorded_total=25)),
+    ("total-alone", "The total stands beside the calls.", dict(OK2[0], not_recorded_total=25)),
+    ("total-text", "The total is an integer.", new(OK2[0], NEW[:10], not_recorded_total="25")),
 ]:
-    cells(f"new-cells-{name}", why, [item, OK2[1]], "E_ENVELOPE")
-cells("item-unknown-member", "An item has no member but new_cells and new_cells_total besides its three.",
+    cells(f"not-recorded-{name}", why, [item, OK2[1]], "E_ENVELOPE")
+cells("item-unknown-member", "An item has no member but not_recorded and not_recorded_total besides its three.",
       [dict(OK2[0], note="x"), OK2[1]], "E_ENVELOPE")
 
 

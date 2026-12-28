@@ -2768,7 +2768,7 @@ MESH_ENDPOINTS = {  # endpoint -> its placeholders (each exactly once)
     "versions": ("cell",),  # spec-0.4.2, optional
     "describe": ("id",),  # spec-0.5.0, optional (16.8)
 }
-EVERY_LIST = "every_list"  # provisional (5.9, 9.6): the mesh document's member whatif
+AS_IF_RECORDED = "as_if_recorded"  # provisional (5.9, 9.6): the mesh document's member whatif_rule
 MESH_REQUIRED = ("cell", "descriptor", "jobs", "manifest", "receipt")
 
 
@@ -2822,7 +2822,7 @@ def resolve_mesh(host, env):
 
     env: {"keys": <https env of /.well-known/datumesh.json>, "mesh": <https env of
     /.well-known/datumesh-mesh.json>}. Returns {"bindings", "endpoints", "host", "proto"} with the
-    known members only, and "whatif" when it is "every_list" (provisional), or raises E_KEY_UNAVAILABLE, E_KEY_DOC or E_MESH_DOC."""
+    known members only, and "whatif_rule" when it is "as_if_recorded" (provisional), or raises E_KEY_UNAVAILABLE, E_KEY_DOC or E_MESH_DOC."""
     key_text = _retrieved(env.get("keys"), "E_KEY_UNAVAILABLE", "E_KEY_DOC")  # 1. the key document (9.3)
     mesh_text = _retrieved(env.get("mesh"), "E_MESH_DOC", "E_MESH_DOC")  # 2. the mesh document
     try:  # 3. both strict JSON
@@ -2873,7 +2873,7 @@ def resolve_mesh(host, env):
             fail("E_MESH_DOC", f"{name} has no braces but its placeholders {MESH_ENDPOINTS[name]}", f"$.endpoints.{name}")
         known[name] = value
     # Provisional (5.9): the rule the mesh's what-ifs follow. Any other value is the older rule, never a reason to refuse.
-    says = {"whatif": EVERY_LIST} if mesh.get("whatif") == EVERY_LIST else {}
+    says = {"whatif_rule": AS_IF_RECORDED} if mesh.get("whatif_rule") == AS_IF_RECORDED else {}
     return {"bindings": mesh["bindings"], "endpoints": known, "host": host, "proto": PROTO, **says}
 
 
@@ -3861,27 +3861,27 @@ def _check_items(batch, keyenv, requests):
     return results
 
 
-NEW_CELLS = 10  # provisional (5.9): so many are named
-NEW_MEMBERS = ("new_cells", "new_cells_total")
+NOT_RECORDED = 10  # provisional (5.9): so many are named
+NEW_MEMBERS = ("not_recorded", "not_recorded_total")
 
 
-def _check_new_cells(item, path):
-    """The form of an item's `new_cells` and `new_cells_total` (5.9, provisional): the calls of the cells that the overrides
+def _check_not_recorded(item, path):
+    """The form of an item's `not_recorded` and `not_recorded_total` (5.9, provisional): the calls of the cells that the overrides
     give a value and that are not recorded. What they say is the mesh's statement and is not checked."""
-    if "new_cells" in item:
-        calls = item["new_cells"]
+    if "not_recorded" in item:
+        calls = item["not_recorded"]
         if not isinstance(calls, list) or not all(isinstance(c, str) and c for c in calls) \
-                or not 1 <= len(calls) <= NEW_CELLS or len(set(calls)) != len(calls):
-            fail("E_ENVELOPE", "new_cells is 1 to 10 calls, each once", f"{path}.new_cells")
-    if "new_cells_total" in item:
-        total = item["new_cells_total"]
-        if len(item.get("new_cells", ())) != NEW_CELLS or not _seconds(total) or int(total.text) <= NEW_CELLS:
-            fail("E_ENVELOPE", "new_cells_total is an integer over 10, beside the first 10", f"{path}.new_cells_total")
+                or not 1 <= len(calls) <= NOT_RECORDED or len(set(calls)) != len(calls):
+            fail("E_ENVELOPE", "not_recorded is 1 to 10 calls, each once", f"{path}.not_recorded")
+    if "not_recorded_total" in item:
+        total = item["not_recorded_total"]
+        if len(item.get("not_recorded", ())) != NOT_RECORDED or not _seconds(total) or int(total.text) <= NOT_RECORDED:
+            fail("E_ENVELOPE", "not_recorded_total is an integer over 10, beside the first 10", f"{path}.not_recorded_total")
 
 
 def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None, checks=False):
     """The answer to a whatif request of several cells (5.9, provisional): 200 with a JSON array, one item per cell in
-    request order, each {"envelope", "request", "status"[, "new_cells"[, "new_cells_total"]]}, its request the text sent; or a
+    request order, each {"envelope", "request", "status"[, "not_recorded"[, "not_recorded_total"]]}, its request the text sent; or a
     refusal of them all, one envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
     (check_batch), every request having the same overrides and asof; the scenarios state one asof."""
     more = dict({} if asof is None else {"asof": asof}, **({"checks": True} if checks else {}))
@@ -3896,13 +3896,13 @@ def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None, checks
         fail("E_ENVELOPE", "the answer is an array with one item per cell", "$")
     for i, (item, cell) in enumerate(zip(items, cells)):
         if not isinstance(item, dict) or set(item) - set(NEW_MEMBERS) != {"envelope", "request", "status"}:
-            fail("E_ENVELOPE", "an item is {envelope, request, status[, new_cells[, new_cells_total]]}", f"$[{i}]")
+            fail("E_ENVELOPE", "an item is {envelope, request, status[, not_recorded[, not_recorded_total]]}", f"$[{i}]")
         if item["request"] != cell["request"]:
             fail("E_ENVELOPE", "an item's request is the text sent, in request order", f"$[{i}].request")
         if set(item) & set(NEW_MEMBERS):
             if not isinstance(item["envelope"], dict) or item["envelope"].get("outcome") != "scenario":
-                fail("E_ENVELOPE", "new_cells stands only beside a scenario", f"$[{i}].new_cells")
-            _check_new_cells(item, f"$[{i}]")
+                fail("E_ENVELOPE", "not_recorded stands only beside a scenario", f"$[{i}].not_recorded")
+            _check_not_recorded(item, f"$[{i}]")
     results = _check_items([{k: v for k, v in item.items() if k not in NEW_MEMBERS} for item in items], keyenv, requests)
     said = {item["envelope"]["scenario"]["asof"] for item, r in zip(items, results) if r.get("outcome") == "scenario"}
     if len(said) > 1:
@@ -4598,7 +4598,7 @@ def run_vector(vec):
                 return {"error": e.code, "detail": e.detail}
         if kind == "mesh":
             got = resolve_mesh(vec["host"], vec["env"])
-            return {k: got[k] for k in ("bindings", "endpoints", "whatif") if k in got}
+            return {k: got[k] for k in ("bindings", "endpoints", "whatif_rule") if k in got}
         if kind == "slice":
             obj = parse_json(vector_input(vec))
             if isinstance(obj, dict) and "members" in obj:
@@ -4675,7 +4675,7 @@ OUTPUT_FIELDS = ("canonical", "sha256", "object", "uri", "https", "key_id", "key
                  "files", "binding", "picked",  # spec-0.7.1
                  "methods", "from_parent",  # the class layer
                  "checks",
-                 "whatif")  # provisional (9.6): the mesh document's
+                 "whatif_rule")  # provisional (9.6): the mesh document's
 
 
 def check_vector(vec):
@@ -4694,8 +4694,8 @@ def check_vector(vec):
                 problems.append(f"{field}: expected {vec[field]!r}, got {got.get(field)!r}")
         if vec["kind"] == "mesh":
             problems += [f"{f}: missing from a valid mesh vector" for f in ("bindings", "endpoints") if f not in vec]
-            if "whatif" in got and "whatif" not in vec:
-                problems.append(f"whatif: expected none, got {got['whatif']!r}")
+            if "whatif_rule" in got and "whatif_rule" not in vec:
+                problems.append(f"whatif_rule: expected none, got {got['whatif_rule']!r}")
         if vec["kind"] == "receipt" and "code" in got and "code" not in vec:
             problems.append(f"code: expected none, got {got['code']!r}")
         if vec["kind"] == "uri" and got["uri"] != vec["input"]:
