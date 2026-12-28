@@ -109,8 +109,10 @@ def on_the_way(world, root, asof, elsewhere, look_at=None):
 
 
 def check_cells(world, keys, asof):
-    """The check cells of these cells: from the canonical call to (function name, function hash, arguments, instant)."""
+    """The check cells of these cells: from the canonical call to (function name, function hash, arguments, instant), or to
+    None for an inherited check whose class has no name bound to its hash (16.3): it cannot be read."""
     out = {}
+    held = [b["descriptor"] for bindings in world.classes.values() for b in bindings]  # known by hash, bound or not
     for key in keys:
         found, args, at = class_of(world, key), world.cells[key][1], key[1]
         if found is None:
@@ -120,7 +122,11 @@ def check_cells(world, keys, asof):
             h = desc["methods"][c]
             sig = world.descriptor_by_hash(h)["signature"]["args"]
             cargs = {n: args[n] for n in sig}
-            cfq = canon._method_fq(world.classes_at(at), cname, desc, c)
+            try:
+                cfq = canon._method_fq(world.classes_at(at), cname, desc, c, held)
+            except canon.DatumeshError:
+                out[call_of(f"{cname}/{c}", cargs, at, asof)] = None
+                continue
             out[call_of(cfq, cargs, at, asof)] = (cfq, h, cargs, at)
     return out
 
@@ -165,7 +171,7 @@ def checks_of(world, fn, args, asof, fuel=None, withheld=(), elsewhere=None, loo
     root = world.read[None][0][0]
     here, there, whole = on_the_way(world, root, asof, elsewhere or {}, look_at)
     cells = check_cells(world, here, asof)
-    words = {call: "not_checked" if call in withheld else word_of(world, cells[call], fuel) for call in sorted(cells)}
+    words = {call: "not_checked" if call in withheld or cells[call] is None else word_of(world, cells[call], fuel) for call in sorted(cells)}
     return figure, together(words, there, not whole)
 
 

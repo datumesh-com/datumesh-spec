@@ -2109,7 +2109,7 @@ def define_class(name, desc, env):
         if "checked_by" in parent or "checked_by" in desc:  # provisional (16.10): a class adds checks, never drops one
             both = [d.get("checked_by", {}) for d in (parent, desc)]
             flat["checked_by"] = {m: sorted(set(both[0].get(m, [])) | set(both[1].get(m, [])), key=_utf16_key)
-                                  for m in set(both[0]) | set(both[1])}
+                                  for m in keys_in_order(set(both[0]) | set(both[1]))}
         for m in keys_in_order(desc["methods"]):
             if m not in parent["methods"] or parent["methods"][m] == desc["methods"][m]:
                 continue

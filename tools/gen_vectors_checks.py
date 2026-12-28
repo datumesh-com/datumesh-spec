@@ -409,6 +409,20 @@ figure("subclass-inherited", "balance is inherited, so the cell read is the pare
        "subclass added for balance, is not on the way.", K, "of_balance", D, 100,
        said("not_agreed", 3, 0, 2, 3, [agrees(4), agrees(4, check="filed")]))
 
+# The parent is defined anew at T2, with a check more, and tax_ledger again only at T3.
+OLD = {n: K.classes[f"{H}/{n}"] for n in ("ledger", "tax_ledger")}
+K.stored("ledger/signed_off", sig(*DAY, ret="string"), "signed off").put("ledger/signed_off", word("agreed"), account=1, day=4)
+K.cls("ledger", KEY, METHODS + ("filed", "signed_off"), checked_by={"movement": ["bank_agrees", "filed", "signed_off"]})
+K.child("tax_ledger", "ledger", {"movement": "@ledger/moved(account: account, day: day) * 1 + 1"}, ("tax_agrees",),
+        checked_by={"movement": ["tax_agrees"]})
+KW = K.world(**{n: [{"bound": T0, "descriptor": OLD[n]}, {"bound": t, "descriptor": K.classes[f"{H}/{n}"]}]
+                for n, t in (("ledger", T2), ("tax_ledger", T3))})
+figure("parent-defined-anew", "The parent has a new definition, and the subclass still names the old one, to which no name is bound: filed, "
+       "which it inherits, cannot be found and is not checked. The other two answer as before, and the parent's new check is not there yet.",
+       K, "tax_ledger/movement", dict(D, day=4), 41, said("not_checked", 1, 1, 0, 1), asof=T2, world=KW)
+figure("subclass-defined-again", "The subclass is defined again: filed is found and does not agree, and signed_off, which the parent added, "
+       "is there.", K, "tax_ledger/movement", dict(D, day=4), 41, said("not_agreed", 2, 1, 1, 0, [agrees(4, check="filed")]), asof=T3, world=KW)
+
 # An override answers for the cell it corrects (16.10). The parent's day 1 is 100 and the bank's 110.
 V = days(ledger(), 1, (100, 100, None, None), (110, 110, None, None))
 V.child("mended_ledger", "ledger", {"movement": "super.movement(day) + 10"})
