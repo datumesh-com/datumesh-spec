@@ -4108,6 +4108,7 @@ class Context:
                     if a is not None and not a.withdrawn \
                             and {"type": a.receipt["type"], "value": a.receipt["value"]} == value:
                         world.receipts[a.hash] = a.text
+                        world.passed(cell, self.A)
                         members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
                         continue
                     left = self.departure(fn_hash, cid, value)

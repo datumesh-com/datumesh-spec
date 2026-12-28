@@ -421,7 +421,8 @@
           ]
         }
       }
-    ]
+    ],
+    "definer": "books.example.org"
   },
   "flattened": "{\"checked_by\":{\"bank_agrees\":[\"filed\"],\"moved\":[\"bank_agrees\"]},\"keys\":{\"account\":{\"type\":\"number\",\"unit\":\"1\"}},\"methods\":{\"balance\":\"24b03c4116baf2a50585f514e7df2eae05a8fd94d354e898413dd5f1253c57ee\",\"bank\":\"ecaf2e241b7ffccf4198a77b880ade2b55febe53e7bbe0dc0751d6c6d4f52f14\",\"bank_agrees\":\"5da5dbd8254ef0e7939f6c80d77670cee4a5f18684131cf34db064761ef23795\",\"filed\":\"944c2321748045c1c1b590ce83a2189f2a59bf904f2311adcacbd90d80151ac8\",\"moved\":\"ee13e19006877e3d440e14223afcaa0dd5016b6a360388877665095a2f89d8d0\",\"movement\":\"bd2e27f16d1a6431bba4624d88c091edcc70a476df0439265c8d554eb6e3387f\",\"noted\":\"aa57c413fc46ff4bae8f6ac3bccafe9204f3007baba5d70157633ac52eedf037\",\"signed_off\":\"8dfaeb4b1c58a1a5db0fc98f03202ffb58783ff4d30270520689d5eead50534f\"},\"order\":[\"account\"],\"steward\":{\"namespace\":\"books.example.org\",\"process\":\"https://books.example.org/classes/change\"}}",
   "class_hash": "83170a1fe2c198a34da78aba9901ad255aea18671977d2c79c73eb6714a6479a"

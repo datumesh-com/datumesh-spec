@@ -97,7 +97,7 @@ class Books:
         return self
 
     def env(self):
-        return {"functions": list(self.functions.values()), "classes": list(self.classes.values())}
+        return {"functions": list(self.functions.values()), "classes": list(self.classes.values()), "definer": H}
 
     def put(self, name, value, tx=T1, **args):
         self.receipts.append(F.stored_receipt(self.functions[f"{H}/{name}"], f"{H}/{name}",
@@ -497,6 +497,36 @@ figure("elsewhere-no-check", "It says that no check stands on its way: that is k
        said("agreed", agreed=1), elsewhere={BAL: said("no_check")})
 figure("elsewhere-unfinished", "It could not look at everything: nor could this one, and it is not agreed on.", FOUR, "above", D, 1657,
        said("not_checked", agreed=4, unfinished=True), elsewhere={BAL: said("not_checked", agreed=3, unfinished=True)})
+
+# Which members of a list are on the way: those of its lineage entry (15.13). The marks of 1 to 4 are 7, 8, 9, 7; the links of 1
+# and 2 name page 1. Cell 1 agrees, 2 does not, 3 is not checked, 4 is explained.
+R.stored("mark", sig("n"), "mark").stored("to", sig("n", ret={"classes": [f"{H}/page"], "type": "string"}), "to")
+for i, m in enumerate((7, 8, 9, 7)):
+    R.put("mark", num(m), n=i + 1)
+for i in (1, 2):
+    R.put("to", word(f"{H}/page(n:1)"), n=i)
+ALL_FOUR = said("not_agreed", 1, 1, 1, 1, SAID2)
+for name, why, source, want, checks in [
+    ("where", "The row that has the value is on the way, and does not agree.", "sum(where(@page/figure(n: *), 20))", 20,
+     said("not_agreed", not_agreed=1, first=SAID2)),
+    ("where-other-row", "Row 2 has another value: it is not on the way, and that it does not agree is not said.",
+     "sum(where(@page/figure(n: *), 10))", 10, said("agreed", agreed=1)),
+    ("where-none", "No row has the value: nothing is on the way.", "sum(where(@page/figure(n: *), 11))", 0, said("no_check")),
+    ("filter", "filter reads the whole list, to give what where gives: every member is on the way.",
+     "sum(filter(@page/figure(n: *), x -> x = 10))", 10, ALL_FOUR),
+    ("for-each-where", "The read at the keys of a where: cells 1 and 4, and no other.",
+     "sum(for_each(@page/figure(n: *), where(@mark(n: *), 7)))", 50, said("explained", 1, 1)),
+    ("for-each-list", "At the keys of another list the whole slice is read, and counts.",
+     "sum(for_each(@page/figure(n: *), filter(@mark(n: *), m -> m = 7)))", 50, ALL_FOUR),
+    ("group", "group reads both of its lists whole.", "min(group(@page/figure(n: *), @mark(n: *), sum))", 20, ALL_FOUR),
+    ("follow", "Both links name page 1. The target is read whole, and counts whole.", "sum(follow(@to(n: *), @page/figure(n: *)))", 20, ALL_FOUR),
+    ("has-value", "So does has_value.", "sum(map(has_value(@to(n: *), @page/figure(n: *)), h -> if h then 1 else 0))", 2, ALL_FOUR),
+    ("lookup", "A lookup without a bound reads the whole list.", "last_before(@page/figure(n: *), 1)", 10, ALL_FOUR),
+    ("lookup-bound", "A bound narrows the list that is read: from 3 to 4.", "last_before(@page/figure(n: *), 4, bound: 1)", 40,
+     said("not_checked", explained=1, not_checked=1)),
+]:
+    R.formula(f"by_{name.replace('-', '_')}", sig(), source)
+    figure(f"list-{name}", why, R, f"by_{name.replace('-', '_')}", {}, want, checks)
 
 FIG = [f"{H}/page/figure(n: {n})" for n in range(1, 5)]
 R.stored("other", sig("n"), "other").put("other", num(5), n=1).put("other", num(6), n=2)

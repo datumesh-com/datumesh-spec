@@ -542,7 +542,8 @@
           ]
         }
       }
-    ]
+    ],
+    "definer": "books.example.org"
   },
   "error": "E_CLASS_MEMBER"
 }

@@ -542,7 +542,8 @@
           ]
         }
       }
-    ]
+    ],
+    "definer": "books.example.org"
   },
   "flattened": "{\"checked_by\":{\"movement\":[\"bank_agrees\"]},\"keys\":{\"account\":{\"type\":\"number\",\"unit\":\"1\"}},\"methods\":{\"balance\":\"24b03c4116baf2a50585f514e7df2eae05a8fd94d354e898413dd5f1253c57ee\",\"bank\":\"ecaf2e241b7ffccf4198a77b880ade2b55febe53e7bbe0dc0751d6c6d4f52f14\",\"bank_agrees\":\"5da5dbd8254ef0e7939f6c80d77670cee4a5f18684131cf34db064761ef23795\",\"moved\":\"ee13e19006877e3d440e14223afcaa0dd5016b6a360388877665095a2f89d8d0\",\"movement\":\"6246d6eb166851eb5fde76f9d3c75b788a71d0ba4ae8ba99b12ad80e133c6430\",\"noted\":\"aa57c413fc46ff4bae8f6ac3bccafe9204f3007baba5d70157633ac52eedf037\"},\"order\":[\"account\"],\"parent\":\"e62540d8d9ebcb962c035bdafa6093da72bd1ba0fea5845f1414796ec010bafd\",\"steward\":{\"namespace\":\"books.example.org\",\"process\":\"https://books.example.org/classes/change\"}}",
   "class_hash": "d35af3932305fa0fb13b45074a3f93e99b71354ca0f7cc10f099a197185f554f"
