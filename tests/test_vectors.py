@@ -196,6 +196,9 @@ class Coverage(unittest.TestCase):
         import gen_vectors_class_layer  # the class layer (provisional): tools/gen_vectors_class_layer.py
 
         produced.update({v["id"]: v for v in gen_vectors_class_layer.VECTORS})
+        import gen_vectors_rows_by_value  # the rows whose value is this (15.13): tools/gen_vectors_rows_by_value.py
+
+        produced.update({v["id"]: v for v in gen_vectors_rows_by_value.VECTORS})
         import gen_vectors_stop_word  # the word that stops (15.12, provisional): tools/gen_vectors_stop_word.py
 
         produced.update({v["id"]: v for v in gen_vectors_stop_word.VECTORS})

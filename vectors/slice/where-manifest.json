@@ -1,0 +1,12 @@
+{
+  "id": "slice/where-manifest",
+  "kind": "slice",
+  "description": "rows-by-value: Its manifest.",
+  "valid": true,
+  "input": "{\n  \"members\": [\n    \"b194585908c1b4d495dd0745fadac0c9078f781fbb8745361783016e5cb3b89b\",\n    \"bef3e3cec8299635ac567e0aeaf2a866f2280cf5787cc3623bdee6e12e18dba5\"\n  ],\n  \"slice\": {\n    \"cell\": {\n      \"args\": {\n        \"id\": \"*\"\n      },\n      \"fn\": \"date\",\n      \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\n      \"ns\": \"data.example.org\"\n    },\n    \"value\": {\n      \"type\": \"date\",\n      \"value\": \"2026-03-01\"\n    }\n  }\n}",
+  "canonical": "{\"members\":[\"b194585908c1b4d495dd0745fadac0c9078f781fbb8745361783016e5cb3b89b\",\"bef3e3cec8299635ac567e0aeaf2a866f2280cf5787cc3623bdee6e12e18dba5\"],\"slice\":{\"cell\":{\"args\":{\"id\":\"*\"},\"fn\":\"date\",\"fn_hash\":\"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\",\"ns\":\"data.example.org\"},\"value\":{\"type\":\"date\",\"value\":\"2026-03-01\"}}}",
+  "sha256": "d0673a23265f5aa0218b7f66455e67381687dd05760f9316dae6114e70b19556",
+  "slice_id": "8bea1abc6a73e8e7b168d23a5bb7adf3f3a97b42af4e18274c3948d392139094",
+  "members_hash": "a0f829c6c6c2d9a34e9f115b52796c1787804942955a0afcd5916aeab6128a15",
+  "entry": "slice:8bea1abc6a73e8e7b168d23a5bb7adf3f3a97b42af4e18274c3948d392139094:a0f829c6c6c2d9a34e9f115b52796c1787804942955a0afcd5916aeab6128a15"
+}
