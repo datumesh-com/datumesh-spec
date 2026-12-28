@@ -140,7 +140,7 @@ class Envelopes(unittest.TestCase):
         self.assertIn("scenario", canon.ENVELOPE_MEMBERS)
         required, optional = canon.ENVELOPE_MEMBERS["scenario"]
         self.assertEqual(tuple(required), ("outcome", "scenario"))
-        self.assertEqual(set(optional), {"fn_hash", "resolved"})
+        self.assertEqual(set(optional), {"checks", "fn_hash", "resolved"})
         self.assertEqual(canon.ENVELOPE_STATUS["scenario"], range(200, 201))
 
     def test_relayed_is_a_trust_value(self):
