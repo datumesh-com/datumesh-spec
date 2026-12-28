@@ -1,0 +1,91 @@
+{
+  "id": "entitlement/where-other-column-here",
+  "kind": "entitlement",
+  "description": "rows-by-value: The amounts at the rows of D2: the row's date is open, its amount is restricted and counts.",
+  "valid": true,
+  "input": "{\n  \"asof\": \"2026-02-03T00:00:00.000000Z\",\n  \"cell\": {\n    \"args\": {\n      \"d\": {\n        \"type\": \"date\",\n        \"value\": \"2026-03-02\"\n      }\n    },\n    \"fn\": \"q\",\n    \"fn_hash\": \"b29e366c1aa12574a849279fea5f50a834ece14a25db8a0be5abc1e41756f6fb\",\n    \"ns\": \"calc.example.net\"\n  },\n  \"computed_by\": \"mesh.example.net#cd42547c321bfc08\",\n  \"inputs\": [\n    \"slice:85babc301458711cd02441d8487a921a43696c770453bf39543eb6d87f26eba0:db302ee8822fef06b07cbc7da068fd7fab58db701c235e9956cd77dad2ed06a6\",\n    \"slice:9d413a65a98a26c46a9101fe3f265f3426a97677f4b42500d42f9fd7fa4ddfcb:3466ce0009dac7fedf7aed00c3e4376b040719b8284283e59c064539eadd371f\"\n  ],\n  \"issued\": \"2026-02-03T00:00:00.000000Z\",\n  \"licence\": \"CC-BY-4.0\",\n  \"proto\": \"datumesh/1\",\n  \"publisher\": \"calc.example.net\",\n  \"summary\": \"Computed by the Datumesh formula reference evaluator.\",\n  \"tx\": \"2026-02-03T00:00:00.000000Z\",\n  \"type\": \"number\",\n  \"valid\": {},\n  \"value\": \"7\",\n  \"sig\": \"0a3bb1465031306ca1198f1b935641ee007b79781fa54ff0911f3d7b7da0eae7607f3ad2c8eec90ceaf1420433425dc06d7b9d72781da40a5c20524654a2bc0a\"\n}",
+  "keys": {
+    "calc.example.net": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"calc.example.net\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"a06403c25203d202\",\n      \"public\": \"d0def49fb2866f7377684bd565c04d2d7bd7bc7151d9ee46ee7580f649cca5aa\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "calendars.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"calendars.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"d36465cb16755445\",\n      \"public\": \"41f67e3cdcd30f73cc3937f85e7d713db43ae39b4f2444035975a07c52090bea\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "curve.example.net": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"curve.example.net\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"9a72762ed570f43a\",\n      \"public\": \"161e75b308d0db529cb44dc5eb59bca0b4ad76c5d67a7909800e0ff8a9e9625f\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "data.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"data.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"efb20f82a7e15e96\",\n      \"public\": \"ffca8bfde74858ed9d7d9c20d53daff82728a4af926a5ca1bad0c248bc747cd9\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "fz.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"fz.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"5f049a6861968d9b\",\n      \"public\": \"f2ee57fef42d2af587d26f27627b13ce01366a0d6d68be4f069fe84ec5d548a0\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "geo.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"geo.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"01a1eda486e56105\",\n      \"public\": \"b2261195634b4614e0158d8f4bf13a95cd9f415e8eb780dcee351ecbe29099db\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "math.example.net": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"math.example.net\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"72fdbeceffb7847a\",\n      \"public\": \"6f6e15d329f97d2fb061178ee79b980f7ccbc56dd7ec538e4b4ec0af5a2bbe9c\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "mesh.example.net": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"mesh.example.net\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"cd42547c321bfc08\",\n      \"public\": \"e6d9d1c7634ea284e533a84e5a2f35978a31fcbcae18bf490b790b516e4b8fb1\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "rates.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"rates.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"69d6132b3eb2db9a\",\n      \"public\": \"ca06cece014796c408978413db8b131aeba2014d56da69e12611c937a8ad76e7\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "sheet.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"sheet.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"206a7d600aae48b2\",\n      \"public\": \"f9431ab9865f692b20608223b603c7146d63fd725a4e389ad056d76f4c9b7853\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "shop.example.net": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"shop.example.net\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"24fe7dc93d01d22c\",\n      \"public\": \"50c32417716582ba2261bb4f4a87087e83a4af5fbb6039eb5c8f58a9899e13fe\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    },
+    "weather.example.org": {
+      "https": {
+        "status": 200,
+        "body": "{\n  \"host\": \"weather.example.org\",\n  \"keys\": [\n    {\n      \"alg\": \"ed25519\",\n      \"id\": \"060678a6fa418e5d\",\n      \"public\": \"cd4b82119344ac55c534a917e3cb71813f7414436ee17b354bf9c5065ef73991\",\n      \"valid_from\": \"2020-01-01T00:00:00.000000Z\"\n    }\n  ],\n  \"proto\": \"datumesh/1\"\n}"
+      }
+    }
+  },
+  "receipts": {
+    "0e3935af2d79e0687b560dca0c79d7e803d9548acbb633d632c02e19a1bd2739": "{\"asof\": \"2026-02-01T00:00:00.000000Z\", \"cell\": {\"args\": {\"id\": {\"type\": \"string\", \"value\": \"c\"}}, \"fn\": \"amount\", \"fn_hash\": \"d45aec1de24a91cea30b6df79add7912ea8967b9ee403c414df49194f2917248\", \"ns\": \"data.example.org\"}, \"computed_by\": \"data.example.org#efb20f82a7e15e96\", \"inputs\": [], \"issued\": \"2026-02-01T00:00:00.000000Z\", \"licence\": \"https://data.example.org/licences/restricted\", \"proto\": \"datumesh/1\", \"publisher\": \"data.example.org\", \"summary\": \"A recorded value of amount.\", \"tx\": \"2026-02-01T00:00:00.000000Z\", \"type\": \"number\", \"valid\": {}, \"value\": \"7\", \"sig\": \"155d018ee6a579235670c3f30a0d6bf803cedb72f22eea8a3c2a43418c4341331d6454c73d1792366fe9ea4aaaa0b6524e849ebed84891680c0174747625a00d\"}",
+    "388ac8684a08e1c5bcaa78463d9e42dd105d2bf008d79f6d66bfa5831e532b14": "{\"asof\": \"2026-02-03T00:00:00.000000Z\", \"cell\": {\"args\": {\"id\": {\"type\": \"string\", \"value\": \"c\"}}, \"fn\": \"date\", \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\", \"ns\": \"data.example.org\"}, \"computed_by\": \"data.example.org#efb20f82a7e15e96\", \"inputs\": [], \"issued\": \"2026-02-03T00:00:00.000000Z\", \"licence\": \"CC-BY-4.0\", \"proto\": \"datumesh/1\", \"publisher\": \"data.example.org\", \"summary\": \"A recorded value of date.\", \"tx\": \"2026-02-03T00:00:00.000000Z\", \"type\": \"date\", \"valid\": {}, \"value\": \"2026-03-02\", \"sig\": \"426bfbbd3172b511c1282095d44d2682fa8789668cc613131b3c71b3ab2a6170853d2e854da83f6b58824aabd517b516da295de8a7dd52980782df485d1f8704\"}"
+  },
+  "manifests": {
+    "slice:85babc301458711cd02441d8487a921a43696c770453bf39543eb6d87f26eba0:db302ee8822fef06b07cbc7da068fd7fab58db701c235e9956cd77dad2ed06a6": "{\"members\": [\"0e3935af2d79e0687b560dca0c79d7e803d9548acbb633d632c02e19a1bd2739\"], \"slice\": {\"args\": {\"id\": \"*\"}, \"fn\": \"amount\", \"fn_hash\": \"d45aec1de24a91cea30b6df79add7912ea8967b9ee403c414df49194f2917248\", \"ns\": \"data.example.org\"}}",
+    "slice:9d413a65a98a26c46a9101fe3f265f3426a97677f4b42500d42f9fd7fa4ddfcb:3466ce0009dac7fedf7aed00c3e4376b040719b8284283e59c064539eadd371f": "{\"members\": [\"388ac8684a08e1c5bcaa78463d9e42dd105d2bf008d79f6d66bfa5831e532b14\"], \"slice\": {\"cell\": {\"args\": {\"id\": \"*\"}, \"fn\": \"date\", \"fn_hash\": \"9201a5897e1243bb49b615a76a13134e6f8d5525faddbac1ee3b1aa108711e76\", \"ns\": \"data.example.org\"}, \"value\": {\"type\": \"date\", \"value\": \"2026-03-02\"}}}"
+  },
+  "entitled": false,
+  "reason": "not_declared"
+}

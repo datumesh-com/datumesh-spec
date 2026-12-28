@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Vectors of the rows by value (provisional; SPEC.md 4.4, 8.2, 10.1, 15.12, 15.13): where(read, value).
+"""Vectors of the rows by value (provisional; SPEC.md 4.4, 8.2, 8.5, 10.1, 10.3, 15.12, 15.13): where(read, value).
 
 The outputs are what tools/formula.py and tools/canon.py give. Every value, tx, asof and fuel, the rows an entry lists and
 every code are also stated here by hand, from the text, and the build fails when the two differ.
@@ -187,11 +187,25 @@ value("for-each-reads-only-these", "The amounts at the rows of D1: the second en
 value("for-each-with-a-filter", "One list that is not written as a where: the whole slice is read and listed, as for any for_each.",
       [a1, b1, c1] + am, "15", source="sum(for_each(@amount(id: *), filter(where(@date(id: *), d), x -> true)))", ret=EUR,
       listed=[("date", date(D1), [a1, b1]), ("amount", None, am)], tx=T2, receipt_asof=T2)
+value("for-each-let", "A let name that stands for a where is not one written as a list: the whole slice is read and listed.",
+      [a1, b1, c1] + am, "15", source="let r = where(@date(id: *), d) in sum(for_each(@amount(id: *), r))", ret=EUR,
+      listed=[("date", date(D1), [a1, b1]), ("amount", None, am)], tx=T2, receipt_asof=T2)
+value("for-each-amount-moved", "An amount of a row of another day, recorded at T4, is not read and its time does not count.",
+      [a1, b1, c1] + am + [rec("amount", num("8"), T4, id="c")], "15", source=SUM_OF_DAY, ret=EUR,
+      listed=[("date", date(D1), [a1, b1]), ("amount", None, [am[0], am[1]])], tx=T2, receipt_asof=T2)
 value("for-each-row-without-amount", "b is dated D1 and has no amount: absent, never a smaller sum.", [a1, b1, am[0]], source=SUM_OF_DAY,
       ret=EUR, error="E_FORMULA_ABSENT")
+value("for-each-amount-withdrawn", "The amount of b is withdrawn at T4, and the fallback stands in for the absent sum. The read that failed has no entry; "
+      "yet the withdrawal counts for time, for before T4 there was a sum.", [a1, b1] + am[:2] + [gone("amount", T4, id="b")], "0",
+      source=f"otherwise({SUM_OF_DAY}, 0 EUR)", ret=EUR, listed=[("date", date(D1), [a1, b1])], tx=T4, receipt_asof=T4)
 value("number", "Equal by value, in the function's unit.", am, "1", source="count(where(@amount(id: *), 5 EUR))", args={}, decl={},
       tx=T1, receipt_asof=T1)
 
+other = rec("date", text(D1), T3, id="c")
+value("other-type-passed-over", "c is recorded with a text where a date is declared (8.1). A text is never equal to a date, so c is not of the "
+      "rows and is not met.", [a1, b1, other], "2", listed=[("date", date(D1), [a1, b1])], tx=T2, receipt_asof=T2)
+value("other-type-filter", "A filter over the same rows meets c.", [a1, b1, other], source="count(filter(@date(id: *), x -> x = d))",
+      error="E_RETURN_TYPE")
 value("number-worked-out", "A value worked out, 10 / 2, is the 5 that is recorded: equal by value, in canonical form.", am, "1",
       source="count(where(@amount(id: *), 10 EUR / 2))", args={}, decl={}, tx=T1, receipt_asof=T1)
 value("order-key-first", "The read's arguments come before the value: the fault of the key is reported, not the value's.", [],
@@ -241,6 +255,20 @@ value("signed-ahead-has-come", "The same as of T5 and later: the departure's tx 
 value("overtaken", "A move recorded at T2 that would answer from T5 is overtaken by a later version of T3, which says D1 again: it never "
       "answers, so nothing leaves.", [a1, rec("date", date(D2), T2, T5, id="a"), rec("date", date(D1), T3, id="a")], "1", tx=T3,
       receipt_asof=T3)
+value("two-departures", "a leaves by a version of T3 that answers from T5, b by one of T4 that answers at once. The latest tx is b's and the "
+      "latest asof a's: each is taken by itself, not both from one departure.",
+      [a1, b1, rec("date", date(D2), T3, T5, id="a"), rec("date", date(D2), T4, id="b")], "0", tx=T4, receipt_asof=T5)
+value("departure-replaced", "a leaves D1 by a version of T2 that answers from T5. A second one, of T3, answers from T5 too and in its place: "
+      "it is the departure, so it changes the receipt of D1 though it takes a from D2 to D3.",
+      [a1, rec("date", date(D2), T2, T5, id="a"), rec("date", date(D3), T3, T5, id="a")], "0", tx=T3, receipt_asof=T5)
+visit = [rec("date", date(D2), T1, id="a"), rec("date", date(D3), T4, id="a")]
+value("before-a-late-visit", "a was dated D2 and is dated D3, and never D1: nothing counts for time.", visit, "0",
+      listed=[("date", date(D1), [])], tx=F.MIN_INSTANT, receipt_asof=BOUND)
+value("late-visit", "Recorded last, a version of T2 says that a was dated D1 from T2 on. What a answers now is what it was, D3; yet the "
+      "receipt of D1 is another, for a left it at T4.", visit + [rec("date", date(D1), T2, id="a")], "0",
+      listed=[("date", date(D1), [])], tx=T4, receipt_asof=T4)
+value("late-visit-then", "The same as of T3: a is there.", visit + [rec("date", date(D1), T2, id="a")], "1", asof=T3, tx=T2,
+      receipt_asof=T2)
 value("late-order", "The move of T2 is given after versions of other rows with later times: which version answers counts, not the "
       "order of recording.", [a1, b1, c1, rec("date", date(D3), T2, id="a")], "1", listed=[("date", date(D1), [b1])], tx=T2,
       receipt_asof=T2)
@@ -306,17 +334,19 @@ receipt("entry-of-another-slice", "The manifest of the whole list, with the very
         ans.receipt, dict(G._recompute(w, desc, num("2")), manifests={rows_entry: json.dumps(whole)}), "E_INPUT_UNAVAILABLE")
 
 
-def entitled(name, description, on, members, want, reason, licence="CC-BY-4.0", keys=G.KEYS):
-    """10.3 over a value slice: a receipt carrying `licence`, whose only entry is the rows of one day."""
-    o = {"cell": CELL, "value": date(on)}
-    hashes = [canon.receipt_hash(m) for m in members]
-    e = F.slice_entry(o, hashes)
-    last = max(m["tx"] for m in members)
-    r = G.engine_sign(dict({k: v for k, v in ans.receipt.items() if k != "sig"}, inputs=[e], licence=licence, tx=last, asof=last,
-                           cell=dict(ans.receipt["cell"], args={"d": date(on)}), value=str(len(members)), issued=last))
-    add("entitlement/where-" + name, "entitlement", description, input=json.dumps(r, indent=2), keys=keys,
-        receipts={canon.receipt_hash(m): json.dumps(m) for m in members}, manifests={e: json.dumps(F.manifest(o, hashes))},
-        entitled=want, reason=reason)
+def entitled(name, description, history, on, listed, when, want, reason, licence="CC-BY-4.0", declared=False, source=COUNT_OF_DAY,
+             ret=COUNT):
+    """10.3 over the figure of the day `on`, as evaluated over `history` and carrying `licence`. The rows its entries list and its time are
+    stated by hand."""
+    w, got = G._answer(world(source, ret, history), Q, {"d": date(on)}, ASOF)
+    r = got.receipt
+    if (r["inputs"], r["tx"], r["asof"]) != (rows(listed), *when):
+        raise SystemExit(f"entitlement/where-{name}: {r['inputs']}, {r['tx']}, {r['asof']}")
+    r = G.engine_sign(dict({k: v for k, v in r.items() if k != "sig"}, licence=licence))
+    read = {canon.receipt_hash(m) for _, _, members in listed for m in members}
+    add("entitlement/where-" + name, "entitlement", description, input=json.dumps(r, indent=2), keys=DECLARED if declared else G.KEYS,
+        receipts={k: v for k, v in sorted(w.receipts.items()) if k in read},
+        manifests={e: w.manifests[e] for e in r["inputs"]}, entitled=want, reason=reason)
 
 
 CALC = "calc.example.net"
@@ -324,18 +354,46 @@ CLOSED = f"https://{R}/licences/restricted"
 _doc = json.loads(G.KEYS[CALC]["https"]["body"])
 _doc["declarations"] = {Q: [{"licence": CLOSED, "valid_from": "2020-01-01T00:00:00.000000Z"}]}
 DECLARED = dict(G.KEYS, **{CALC: {"https": {"status": 200, "body": json.dumps(_doc, indent=2)}}})
+# Only the licences of the rows listed count (8.5): c is restricted, a and b are open.
 closed = rec("date", date(D2), T3, licence=CLOSED, id="c")
-entitled("restricted-elsewhere", "The figure of D1 lists a and b, both open, and is open. A verifier sees no more: that no row of another day is "
-         "restricted is the signer's statement.", D1, [a1, b1], True, "open")
-entitled("restricted-here", "The figure of D2 lists c: its licence counts, and nothing declares it.", D2, [closed], False, "not_declared")
-entitled("restricted-column-declared", "c is restricted and dated D2. The whole column counts, so the figure of D1 carries c's licence, "
-         "declared for q, though it lists open rows alone: no mismatch.", D1, [a1, b1], True, "declared", CLOSED, DECLARED)
-entitled("restricted-column-undeclared", "The same without a declaration: the mesh should have signed nothing.", D1, [a1, b1], False,
-         "not_declared", CLOSED)
-entitled("weaker-than-the-rows", "The rows listed ask for CC-BY-4.0: a figure under CC0-1.0 is a mismatch, whatever the other rows are.",
-         D1, [a1, b1], False, "licence_mismatch", "CC0-1.0")
-entitled("stricter-open", "The rows listed ask for CC-BY-4.0 and the figure carries OGL-UK-3.0: another row of the column may ask for it.",
-         D1, [a1, b1], True, "open", "OGL-UK-3.0")
+column = [a1, b1, closed]
+D1_OPEN = [("date", date(D1), [a1, b1])]
+entitled("restricted-elsewhere", "c is restricted and dated D2. The figure of D1 lists a and b, both open, and is open: c does not count.",
+         column, D1, D1_OPEN, (T2, T2), True, "open")
+entitled("restricted-here", "The figure of D2 lists c: its licence counts, and nothing declares it.", column, D2,
+         [("date", date(D2), [closed])], (T3, T3), False, "not_declared")
+entitled("restricted-here-declared", "The same declared for q: the figure carries c's licence.", column, D2,
+         [("date", date(D2), [closed])], (T3, T3), True, "declared", CLOSED, True)
+entitled("restricted-column-declared", "The figure of D1 lists open rows alone and carries the licence of c, which is dated D2. That it is "
+         "declared for q changes nothing: the rows listed ask for CC-BY-4.0.", column, D1, D1_OPEN, (T2, T2), False, "licence_mismatch",
+         CLOSED, True)
+entitled("restricted-column-undeclared", "The same without a declaration.", column, D1, D1_OPEN, (T2, T2), False, "licence_mismatch", CLOSED)
+entitled("restricted-column-filter", "With filter in place of where, the figure of D1 rests on every row, c too.", column, D1,
+         [("date", None, column)], (T3, T3), False, "not_declared", source="count(filter(@date(id: *), x -> x = d))")
+entitled("weaker-than-the-rows", "The rows listed ask for CC-BY-4.0: a figure under CC0-1.0 is a mismatch.", column, D1, D1_OPEN, (T2, T2),
+         False, "licence_mismatch", "CC0-1.0")
+entitled("stricter-open", "The rows listed ask for CC-BY-4.0 and the figure carries OGL-UK-3.0, which no row listed has: a mismatch.", column, D1,
+         D1_OPEN, (T2, T2), False, "licence_mismatch", "OGL-UK-3.0")
+came = rec("date", date(D1), T4, licence=CLOSED, id="c")
+went = rec("date", date(D3), T5, licence=CLOSED, id="c")
+entitled("restricted-moved-in", "c moves to D1 at T4: the figure of D1 lists it, and needs a declaration now.", column + [came], D1,
+         [("date", date(D1), [a1, b1, came])], (T4, T4), False, "not_declared")
+entitled("restricted-moved-in-declared", "The same declared for q.", column + [came], D1, [("date", date(D1), [a1, b1, came])], (T4, T4), True,
+         "declared", CLOSED, True)
+entitled("restricted-left-behind", "D2, which c has left at T4: an empty list, no licence. The departure counts for time alone.", column + [came], D2,
+         [("date", date(D2), [])], (T4, T4), True, "no_inputs")
+entitled("restricted-moved-out", "c leaves D1 at T5: the figure of D1 is open again. Its time is that of the move, and the licence of the "
+         "version that moved c does not count.", column + [came, went], D1, D1_OPEN, (T5, T5), True, "open")
+entitled("restricted-moved-out-kept", "The same figure still under c's licence: a mismatch, though it was right before T5.", column + [came, went],
+         D1, D1_OPEN, (T5, T5), False, "licence_mismatch", CLOSED, True)
+closed_c = rec("amount", num("7"), T1, licence=CLOSED, id="c")
+amounts = [am[0], am[1], closed_c]
+entitled("other-column-elsewhere", "The amounts at the rows of D1: the amount of c is restricted and c is dated D2, so it does not count.",
+         [a1, b1, c1] + amounts, D1, [("date", date(D1), [a1, b1]), ("amount", None, amounts[:2])], (T2, T2), True, "open", source=SUM_OF_DAY,
+         ret=EUR)
+entitled("other-column-here", "The amounts at the rows of D2: the row's date is open, its amount is restricted and counts.",
+         [a1, b1, c1] + amounts, D2, [("date", date(D2), [c1]), ("amount", None, [closed_c])], (T3, T3), False, "not_declared",
+         source=SUM_OF_DAY, ret=EUR)
 w2 = F.world_of(world(COUNT_OF_DAY, COUNT, [a1, b1, c1, rec("date", date(D2), T1[:-8] + "000001Z", id="a")]))
 later = w2.get(Q, {"d": date(D1)}, ans.receipt["asof"])
 again = dict(G._recompute(w2, desc, num("1"), later.receipt["inputs"]), inputs=dict(w.receipts, **w2.receipts),

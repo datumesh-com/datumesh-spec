@@ -1790,7 +1790,6 @@ def input_licences(receipt, receipts, manifests, keyenv=None):
             fail("E_INPUT_UNAVAILABLE", f"supplied receipt does not hash to {h}", "$.inputs")
         return r["licence"]
     out = []
-    by_value = False
     for entry in receipt["inputs"]:
         if not entry.startswith("slice:"):
             out.append(get(entry))
@@ -1803,9 +1802,6 @@ def input_licences(receipt, receipts, manifests, keyenv=None):
         if slice_entry(m["slice"], m["members"]) != entry:
             fail("E_INPUT_UNAVAILABLE", f"the manifest given for {entry} is another slice's", "$.inputs")
         out.extend(get(h) for h in m["members"])
-        by_value = by_value or set(m["slice"]) == {"cell", "value"}
-    if by_value and out:  # provisional: rows a value slice does not list count too, by the signer's statement (8.5, 10.3)
-        out.append(receipt["licence"])
     return out
 
 
