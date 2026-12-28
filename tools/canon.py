@@ -3026,7 +3026,7 @@ ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
                                                                "superseded_by")),
     # mesh and name: with E_LISTED_ELSEWHERE only (spec-0.7.1, S1)
     "not_covered": (("outcome",), ("error", "fault", "fn_hash", "mesh", "name", "reason", "receipt", "resolved",
-                                   "shadows", "trust")),
+                                   "shadows", "stop", "trust")),
     "unlicensed": (("outcome",), ("fn_hash", "resolved", "shadows")),
     "payment_required": (("outcome", "quote"), ("fn_hash", "resolved", "shadows")),
     "rate_limited": (("outcome", "retry_after_seconds"), ("fn_hash",)),
@@ -3085,6 +3085,7 @@ def _is_instant(text):
 FORMULA_FAULTS = ("E_FORMULA_DIV_ZERO", "E_FORMULA_DOMAIN", "E_FORMULA_RANGE", "E_FORMULA_EMPTY",
                   "E_FORMULA_ABSENT", "E_FORMULA_FUTURE",
                   "E_FORMULA_KEY", "E_FORMULA_DISPATCH_KEY")  # spec-0.5.0: Q6 b, answer 5
+FORMULA_STOP = "E_FORMULA_STOP"  # provisional: a formula that stops (15.12), the one fault that comes with a member, stop
 
 
 def _seconds(value):
@@ -3290,8 +3291,18 @@ def _check_envelope_members(env, members=None, codes=()):
     if "superseded_by" in env:
         _shape_str(env, "superseded_by", "$")
         check_hex(env["superseded_by"], 64, "$.superseded_by")
-    if "fault" in env and env["fault"] not in FORMULA_FAULTS + (WHATIF_FAULT,):
+    if "fault" in env and env["fault"] not in FORMULA_FAULTS + (FORMULA_STOP, WHATIF_FAULT):
         fail("E_ENVELOPE", "fault is a formula evaluation fault code (SPEC 15.11) or E_WHATIF_NO_SOLUTION", "$.fault")
+    if (env.get("fault") == FORMULA_STOP) != ("stop" in env):  # provisional (5.5)
+        fail("E_ENVELOPE", "stop is present exactly with the fault E_FORMULA_STOP", "$.stop")
+    if "stop" in env:
+        s = env["stop"]
+        _shape_object(s, ("text",), ("cell",), "$.stop")
+        for k in s:
+            _shape_str(s, k, "$.stop")
+            if s[k] == "":
+                fail("E_ENVELOPE", f"{k} must not be empty", f"$.stop.{k}")
+        check_text(s["text"], "$.stop.text", "summary")
     if "trust" in env and env["trust"] not in TRUST:
         fail("E_ENVELOPE", f"trust is one of {', '.join(TRUST)}", "$.trust")
     if "next" in env:
@@ -3599,10 +3610,10 @@ def _slice_members_shape(env):
 def _check_left_out(o, path):
     """The cells of a computed function's slice that gave no member (5.6, provisional): how many, and why. An outcome
     that gives a value is no reason."""
-    _shape_object(o, ("count", "reasons"), (), path)
+    _shape_object(o, ("count", "reasons"), ("stops",), path)
     if not isinstance(o["reasons"], dict):
         fail("E_ENVELOPE", "reasons is an object", f"{path}.reasons")
-    names = set(ERROR_CODES) | set(FORMULA_FAULTS) | {WHATIF_FAULT} | set(ENVELOPE_MEMBERS) - {"ok", "scenario", "stale"}
+    names = set(ERROR_CODES) | set(FORMULA_FAULTS) | {FORMULA_STOP, WHATIF_FAULT} | set(ENVELOPE_MEMBERS) - {"ok", "scenario", "stale"}
     for k, n in o["reasons"].items():
         if k not in names:
             fail("E_ENVELOPE", f"{k!r} is not a code or an outcome a cell left out can have", f"{path}.reasons")
@@ -3612,6 +3623,17 @@ def _check_left_out(o, path):
         fail("E_ENVELOPE", "count is an integer of at least 1", f"{path}.count")
     if int(o["count"].text) != sum(int(n.text) for n in o["reasons"].values()):
         fail("E_ENVELOPE", "count is the sum of the reasons", f"{path}.count")
+    if (FORMULA_STOP in o["reasons"]) != ("stops" in o):
+        fail("E_ENVELOPE", "stops is present exactly with the reason E_FORMULA_STOP", f"{path}.stops")
+    if "stops" in o:
+        if not isinstance(o["stops"], dict):
+            fail("E_ENVELOPE", "stops is an object", f"{path}.stops")
+        for text, n in o["stops"].items():
+            check_text(text, f"{path}.stops", "summary")
+            if text == "" or not _seconds(n) or int(n.text) == 0:
+                fail("E_ENVELOPE", "a stop has a text, and counts at least 1", f"{path}.stops")
+        if sum(int(n.text) for n in o["stops"].values()) != int(o["reasons"][FORMULA_STOP].text):
+            fail("E_ENVELOPE", "the stops add up to their reason", f"{path}.stops")
 
 
 def _check_slice_envelope(status, env, keyenv, request):
@@ -4567,6 +4589,8 @@ def check_vector(vec):
             problems.append(f"expected {vec['error']}, got {got.get('detail', 'success')}")
         elif "token" in vec and got.get("token") != vec["token"]:
             problems.append(f"token: expected {vec['token']!r}, got {got.get('token')!r}")
+        elif "stop" in vec and got.get("stop") != vec["stop"]:  # provisional: the text, and the cell that stopped
+            problems.append(f"stop: expected {vec['stop']!r}, got {got.get('stop')!r}")
     return problems
 
 

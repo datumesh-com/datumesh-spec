@@ -1,0 +1,13 @@
+{
+  "id": "envelope/stop-cell",
+  "kind": "envelope",
+  "description": "stop: not_covered with the text, and the cell whose formula stopped.",
+  "valid": true,
+  "input": "{\"fault\": \"E_FORMULA_STOP\", \"outcome\": \"not_covered\", \"stop\": {\"cell\": \"calc.example.net/line(k: 2)\", \"text\": \"The books do not balance: ask difference\"}}",
+  "status": 404,
+  "keys": {},
+  "request": {
+    "cell_id": "f3d317bcf19ebe4e2fdd4a1978ecbe904a33abd3398c48e6d9b8e79e13209a14"
+  },
+  "outcome": "not_covered"
+}

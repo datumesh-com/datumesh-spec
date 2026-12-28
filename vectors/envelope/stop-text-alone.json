@@ -1,0 +1,13 @@
+{
+  "id": "envelope/stop-text-alone",
+  "kind": "envelope",
+  "description": "stop: The text alone: a stop in a formula that is no cell.",
+  "valid": true,
+  "input": "{\"fault\": \"E_FORMULA_STOP\", \"outcome\": \"not_covered\", \"stop\": {\"text\": \"The books do not balance: ask difference\"}}",
+  "status": 404,
+  "keys": {},
+  "request": {
+    "cell_id": "f3d317bcf19ebe4e2fdd4a1978ecbe904a33abd3398c48e6d9b8e79e13209a14"
+  },
+  "outcome": "not_covered"
+}
