@@ -205,6 +205,9 @@ class Coverage(unittest.TestCase):
         import gen_vectors_checks  # the checks beside a figure (16.10, provisional): tools/gen_vectors_checks.py
 
         produced.update({v["id"]: v for v in gen_vectors_checks.VECTORS})
+        import gen_vectors_whatif_lists  # the what-if that reaches every list (5.9, provisional): tools/gen_vectors_whatif_lists.py
+
+        produced.update({v["id"]: v for v in gen_vectors_whatif_lists.VECTORS})
         on_disk = {v["id"]: {k: x for k, x in v.items() if k != "_file"} for v in VECTORS}
         # spec-0.7.3: decimal/sample-* are written by tools/gen_vectors_x_sample.py from the full decimal set, a release
         # asset outside the repository; tests/test_spec_0_7_2_x.py rebuilds them when the asset is at hand.

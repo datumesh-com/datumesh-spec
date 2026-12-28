@@ -5,12 +5,14 @@ and what they say together. Slow and plain; a test tool, not a library.
 
     checks_of(world, fn, args, asof, fuel=None, withheld=(), elsewhere=None, look_at=None)
 
-`world` is a Walk: a formula.World that notes which cells each evaluation reads. Of overrides (5.9) it takes value
-overrides only.
+`world` is a Walk: a formula.World that notes which cells each evaluation reads. It takes the
+overrides of a what-if (5.9): a value for a cell, and members of a stored slice added, removed or all given.
 """
 
 import canon
 import formula as F
+
+NEVER = "9999-12-31T23:59:59.999999Z"
 
 
 class Walk(F.World):
@@ -21,20 +23,37 @@ class Walk(F.World):
         self.read = {}  # (cell id, instant) -> the cells its evaluation read, in order, each with whether by a pin (super)
         self.pinned = False  # the next read is a pinned one
         self.reader = [None]  # the cells being evaluated
-        self.given = {}  # cell id -> the value an override gives it
-        for o in overrides:
-            self.override(o["cell"], o["value"])
+        given, self.gone, slices = canon.whatif_cells(overrides)
+        self.removed = set(self.gone)
+        self.given = {cid: F.Answer(self.made(*g, F.MIN_INSTANT)) for cid, g in given.items()}  # cell id -> its answer
+        for cells in self.by_hash.values():
+            for cid, versions in cells.items():
+                if cid not in given and any(canon.is_slice_member(s, versions[0][0]) for s in slices):
+                    self.gone.add(cid)
+        for cid, (cell, value) in given.items():
+            for e in self.by_hash.get(cell["fn_hash"], {}).get(cid, []):  # versions() gives the versions there are, with the value
+                if "withdrawn" not in e[0]:
+                    e[:] = [self.made(cell, value, e[0]["tx"], e[0]["asof"]), None]
+            # A cell that was never recorded is among those a list looks at. It has no version, and versions() must find none:
+            # its time is after every other.
+            self.by_hash.setdefault(cell["fn_hash"], {}).setdefault(cid, [[self.made(cell, value, NEVER), None]])
 
-    def override(self, cell, value):
-        """A value override (5.9). A recorded cell keeps its versions' times, so the lists that have it still do."""
-        cid = canon.cell_id(cell)
-        fq = f"{cell['ns']}/{cell['fn']}"
-        d = self.descriptor_by_hash(cell["fn_hash"])
-        made = F.stored_receipt(d, fq, cell["args"], value, F.MIN_INSTANT)
-        self.given[cid] = F.Answer(made)
-        for e in self.by_hash.get(cell["fn_hash"], {}).get(cid, []):
-            if "withdrawn" not in e[0]:
-                e[:] = [F.stored_receipt(d, fq, cell["args"], value, e[0]["tx"], e[0]["asof"]), None]
+    def check_removed(self, asof):
+        """5.9: a removed cell is recorded, as of the scenario's instant."""
+        recorded = {cid: h for h, cells in self.by_hash.items() for cid in cells}
+        for cid in self.removed:
+            a = super().stored_answer(recorded.get(cid), cid, asof)
+            if a is None or a.withdrawn:
+                canon.fail("E_SLICE_MEMBER", "a cell that is not recorded is removed")
+
+    def made(self, cell, value, tx, asof=None):
+        return F.stored_receipt(self.descriptor_by_hash(cell["fn_hash"]), f"{cell['ns']}/{cell['fn']}", cell["args"], value, tx, asof)
+
+    def stored_answer(self, fn_hash, cid, asof):
+        """What a recorded cell holds in the scenario, at every instant (5.9): each list, and each read alone, asks here."""
+        if cid in self.gone:
+            return None
+        return self.given.get(cid) or super().stored_answer(fn_hash, cid, asof)
 
     def passed(self, cell, asof):
         key = (canon.cell_id(cell), asof)
@@ -166,6 +185,7 @@ def together(words, there=(), unfinished=False):
 
 def checks_of(world, fn, args, asof, fuel=None, withheld=(), elsewhere=None, look_at=None):
     """(the figure's answer, its checks). A figure without a value has none: its fault is raised."""
+    world.check_removed(asof)
     world.read[None] = []
     figure = world.get(fn, args, asof, fuel=fuel)
     root = world.read[None][0][0]

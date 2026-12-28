@@ -21,6 +21,9 @@
       "$ref": "#/$defs/url",
       "description": "The bindings resource (SPEC.md 9.7)."
     },
+    "whatif": {
+      "description": "Provisional (SPEC.md 5.9, 9.6): \"every_list\" says that what this mesh's what-ifs change is seen by every list it belongs to. Absent, or any other value: the rule before, by which a changed row may be missing from other lists. Never a reason to refuse the document."
+    },
     "endpoints": {
       "type": "object",
       "required": [

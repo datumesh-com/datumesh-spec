@@ -634,50 +634,35 @@ cells("two-instants", "No asof was sent, and the two say different instants.",
       [OK2[0], items(asof="2024-03-16T09:00:01.000000Z")[1]], "E_ENVELOPE", asof=None)
 
 
-# Lists the overrides do not reach (5.9, provisional): `lists_missed`, the form only.
-def lst(**args):
-    return g60.FX_CELL | {"args": dict(g60.FX_CELL["args"], **args)}
+# The cells that are not recorded (5.9, provisional): `new_cells` and `new_cells_total`, the form only.
+def new(item, calls, **more):
+    return dict(item, new_cells=calls, **more)
 
 
-def by_sid(nrs):
-    return sorted(nrs, key=lambda n: canon.slice_id(n["list"]))
-
-
-def by_cid(cs):
-    return sorted(cs, key=canon.cell_id)
-
-
-L_DATE = lst(date="*")
-L_BASE = lst(base="*")
-N_ONE = {"list": L_DATE, "not_added": [g60.FX_CELL], "not_removed": []}
-N_BASE = {"list": L_BASE, "not_added": [g60.FX_CELL], "not_removed": by_cid([g60.FX_18, g60.GBP_CELL])}
-N_TWO = by_sid([N_ONE, N_BASE])
-
-
-def reach(item, nr):
-    return dict(item, lists_missed=nr)
-
-
-cells("lists-missed", "One item names a list the overrides do not reach, with a cell not added and nothing not removed; "
-      "the other item has no such member.", [reach(OK2[0], [N_ONE]), OK2[1]], results=[SCENARIO, SCENARIO])
-cells("lists-missed-two", "Two lists, in slice-id order, one with a cell not removed.", [reach(OK2[0], N_TWO), OK2[1]],
+NEW = [f'rates.example.org/fx_rate(base: "EUR", date: 2024-03-{d}, quote: "USD")' for d in range(10, 21)]
+cells("new-cells", "Each item names the one cell that is not recorded.", [new(i, NEW[:1]) for i in OK2], results=[SCENARIO, SCENARIO])
+cells("new-cells-order", "Two, in the order in which the request gave them, which need not be that of their text.",
+      [new(i, NEW[1::-1]) for i in OK2], results=[SCENARIO, SCENARIO])
+cells("new-cells-ten", "Ten are all of them: no total.", [new(i, NEW[:10]) for i in OK2], results=[SCENARIO, SCENARIO])
+cells("new-cells-total", "Of 25, the first ten and the number of all.", [new(i, NEW[:10], new_cells_total=25) for i in OK2],
       results=[SCENARIO, SCENARIO])
-cells("lists-missed-empty-array", "lists_missed is a non-empty array.", [reach(OK2[0], []), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-both-empty", "A list that names no cell is not stated.",
-      [reach(OK2[0], [dict(N_ONE, not_added=[])]), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-missing-array", "Both arrays are present, even when one is empty.",
-      [reach(OK2[0], [{k: v for k, v in N_ONE.items() if k != "not_removed"}]), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-unknown-member", "A list missed has exactly list, not_added and not_removed.",
-      [reach(OK2[0], [dict(N_ONE, note="x")]), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-list-order", "The lists are sorted by slice id.", [reach(OK2[0], N_TWO[::-1]), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-cell-order", "The cells of a list are sorted by cell id.",
-      [reach(OK2[0], [dict(N_BASE, not_removed=N_BASE["not_removed"][::-1])]), OK2[1]],
-      "E_ENVELOPE")
-cells("lists-missed-open-cell", "A cell of not_added is one cell: a slice marker in it is refused.",
-      [reach(OK2[0], [dict(N_ONE, not_added=[lst(date="*")])]), OK2[1]], "E_ENVELOPE")
-cells("lists-missed-not-covered", "lists_missed stands only beside a scenario.", [reach(FAULT, [N_ONE]), OK2[1]],
-      "E_ENVELOPE")
-cells("item-unknown-member", "An item has no member but lists_missed besides its three.",
+cells("new-cells-beside-a-fault", "The item without a scenario has none.", [FAULT, new(OK2[1], NEW[:1])],
+      results=[{"outcome": "not_covered"}, SCENARIO])
+for name, why, item in [
+    ("empty", "It is absent when every cell is recorded.", new(OK2[0], [])),
+    ("eleven", "At most ten are named.", new(OK2[0], NEW)),
+    ("twice", "Each once.", new(OK2[0], [NEW[0], NEW[0]])),
+    ("not-a-list", "A list, also of one.", new(OK2[0], NEW[0])),
+    ("not-a-call", "Each is the text of a call, not a cell object.", new(OK2[0], [g60.FX_CELL])),
+    ("empty-call", "And not empty.", new(OK2[0], [""])),
+    ("not-covered", "It stands only beside a scenario.", new(FAULT, NEW[:1])),
+    ("total-of-ten", "The total stands there only when there are more than ten.", new(OK2[0], NEW[:10], new_cells_total=10)),
+    ("total-of-nine-named", "With a total, ten are named.", new(OK2[0], NEW[:9], new_cells_total=25)),
+    ("total-alone", "The total stands beside the calls.", dict(OK2[0], new_cells_total=25)),
+    ("total-text", "The total is an integer.", new(OK2[0], NEW[:10], new_cells_total="25")),
+]:
+    cells(f"new-cells-{name}", why, [item, OK2[1]], "E_ENVELOPE")
+cells("item-unknown-member", "An item has no member but new_cells and new_cells_total besides its three.",
       [dict(OK2[0], note="x"), OK2[1]], "E_ENVELOPE")
 
 
