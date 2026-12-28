@@ -32,7 +32,22 @@
         "methods",
         "order",
         "steward"
-      ]
+      ],
+      "properties": {
+        "checked_by": {
+          "description": "Provisional (16.1, 16.10): from a method to its checks. The descriptor's rules are checked by the procedure.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     },
     "methods": {
       "type": "object",

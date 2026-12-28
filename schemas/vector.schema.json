@@ -52,7 +52,8 @@
         "catalog",
         "asof-pick",
         "key-not-held",
-        "subclass"
+        "subclass",
+        "checks"
       ]
     },
     "description": {
@@ -267,6 +268,10 @@
         "solve": {
           "$ref": "defs.schema.json#/$defs/hex64",
           "description": "spec-0.6.0 (5.9): the id of the vary cell, when the whatif request had solve."
+        },
+        "checks": {
+          "const": true,
+          "description": "Provisional (16.10): the request asked for the checks of the figure."
         }
       },
       "oneOf": [
@@ -839,6 +844,39 @@
       "type": "object",
       "description": "Provisional (the class layer), subclass vectors: as the class answer's from_parent (16.8).",
       "additionalProperties": {"type": "string"}
+    },
+    "checks": {
+      "description": "Provisional (16.10): for checks vectors the figure's checks, as the envelope's member carries them (5.5); for whatif-cells vectors, true: the request asked for them.",
+      "anyOf": [
+        {
+          "const": true
+        },
+        {
+          "$ref": "envelope.schema.json#/properties/checks"
+        }
+      ]
+    },
+    "withheld": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Provisional (16.10), checks vectors: the calls of the check cells that the reader may not receive."
+    },
+    "elsewhere": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "envelope.schema.json#/properties/checks"
+          }
+        ]
+      },
+      "description": "Provisional (16.10), checks vectors: from the call of a cell of another mesh to what that mesh says of its checks, or null when that is not known."
     }
   },
   "oneOf": [
@@ -864,7 +902,8 @@
             "licence",
             "normalisation",
             "files",
-            "asof-pick"
+            "asof-pick",
+            "checks"
           ]
         }
       },

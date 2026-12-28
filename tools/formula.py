@@ -3542,6 +3542,9 @@ class World:
                 out[name] = begun[-1]["descriptor"]
         return out
 
+    def passed(self, cell, asof):
+        """A recorded cell that a list or versions() read, which answer() does not see: for tools/checks.py (16.10)."""
+
     def descriptor_by_hash(self, fn_hash):
         """spec-0.5.0: a descriptor by its hash, for a pinned read (the print of super)."""
         for bindings in self._bindings.values():
@@ -4048,6 +4051,7 @@ class Context:
                 if a is None:
                     continue
                 world.receipts[a.hash] = a.text
+                world.passed(cell, self.A)
                 members.append((tuple(untyped(cell_args[n])[1] for n in keys), a))
         else:
             # Provisional (15.12): where a member can stop, all are looked at before an ordinary fault makes the read
@@ -4542,6 +4546,7 @@ class Context:
         ns, _, fn = fq.rpartition("/")
         cell = {"args": args, "fn": fn, "fn_hash": fn_hash, "ns": ns}
         cid = canon.sha256_hex(canon.jcs(cell))
+        self.world.passed(cell, self.A)
         versions = [self.world._answer_of(e) for e in self.world.by_hash.get(fn_hash, {}).get(cid, [])
                     if f <= e[0]["tx"] <= t and e[0]["asof"] <= self.A]
         versions.sort(key=lambda a: a.tx)

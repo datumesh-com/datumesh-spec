@@ -1848,7 +1848,7 @@ def check_key_value(rule, value, path="$"):
 
 
 CLASS_REQUIRED = ("keys", "methods", "order", "steward")
-CLASS_OPTIONAL = ("extent", "final", "implements", "inverse", "lookup", "maps", "open", "parent")
+CLASS_OPTIONAL = ("checked_by", "extent", "final", "implements", "inverse", "lookup", "maps", "open", "parent")
 _ANY_URI = re.compile(r"[a-z][a-z0-9+.-]*:[!-~]+")
 
 
@@ -1893,6 +1893,13 @@ def shape_class(d, path="$"):
                 _shape_str(d["extent"], k, f"{path}.extent")
             elif not isinstance(x, list) or not x or not all(isinstance(m, str) for m in x):
                 fail("E_SCHEMA", "objects_from is a non-empty array of method names", f"{path}.extent.objects_from")
+    if "checked_by" in d:  # provisional (16.10)
+        by = d["checked_by"]
+        if not isinstance(by, dict) or not by:
+            fail("E_SCHEMA", "checked_by is an object from a method to its checks, absent when empty", f"{path}.checked_by")
+        for m, names in by.items():
+            if not isinstance(names, list) or not names or not all(isinstance(c, str) for c in names):
+                fail("E_SCHEMA", "the checks of a method are a non-empty array of method names", f"{path}.checked_by.{m}")
 
 
 def check_class(d, path="$"):
@@ -1976,6 +1983,18 @@ def check_class(d, path="$"):
         check_set(d["implements"], f"{path}.implements")
         for h in d["implements"]:
             check_hex(h, 64, f"{path}.implements")
+    if "checked_by" in d:  # provisional (16.10)
+        for m in keys_in_order(d["checked_by"]):
+            names, p = d["checked_by"][m], f"{path}.checked_by.{m}"
+            check_name(m, p)
+            for c in names:
+                check_name(c, p)
+            check_set(names, p)
+            for x in [m] + names:
+                if x.startswith("super_"):
+                    fail("E_CLASS_MEMBER", f"{x}: a method that define makes has no checks and is none", p)
+                if "parent" not in d and x not in d["methods"]:  # with a parent, define looks at the flattened ones
+                    fail("E_CLASS_MEMBER", f"checked_by names methods of the class: {x!r}", p)
     return d
 
 
@@ -2009,6 +2028,26 @@ def _leading_keys(fd, keys, order, path, what):
 def _without_keys(sig, order):
     args = {n: a for n, a in sig["args"].items() if n not in order}
     return {"args": args, "order": [n for n in sig.get("order", []) if n not in order], "returns": sig["returns"]}
+
+
+def _check_checked_by(flat, functions):
+    """16.10 (provisional): a check is a method that returns a string and takes only arguments of each method it checks."""
+    def kind(decl):
+        return {k: decl[k] for k in ("classes", "type", "unit") if k in decl}
+
+    for m in keys_in_order(flat.get("checked_by", {})):
+        p = f"$.checked_by.{m}"
+        for x in [m] + flat["checked_by"][m]:
+            if x not in flat["methods"]:
+                fail("E_CLASS_MEMBER", f"checked_by names methods of the class: {x!r}", p)
+        args = functions[flat["methods"][m]]["signature"]["args"]
+        for c in flat["checked_by"][m]:
+            sig = functions[flat["methods"][c]]["signature"]
+            if sig["returns"] not in ("string", {"type": "string"}):
+                fail("E_CLASS_MEMBER", f"the check {c} returns a string", p)
+            for n in keys_in_order(sig["args"]):
+                if n not in args or kind(args[n]) != kind(sig["args"][n]):
+                    fail("E_CLASS_MEMBER", f"the check {c} takes {n}, which is no argument of {m} of that type", p)
 
 
 def define_class(name, desc, env):
@@ -2047,6 +2086,10 @@ def define_class(name, desc, env):
         implements = set(parent.get("implements", [])) | set(desc.get("implements", []))
         if implements:
             flat["implements"] = sorted(implements, key=_utf16_key)
+        if "checked_by" in parent or "checked_by" in desc:  # provisional (16.10): a class adds checks, never drops one
+            both = [d.get("checked_by", {}) for d in (parent, desc)]
+            flat["checked_by"] = {m: sorted(set(both[0].get(m, [])) | set(both[1].get(m, [])), key=_utf16_key)
+                                  for m in set(both[0]) | set(both[1])}
         for m in keys_in_order(desc["methods"]):
             if m not in parent["methods"] or parent["methods"][m] == desc["methods"][m]:
                 continue
@@ -2098,6 +2141,7 @@ def define_class(name, desc, env):
         if fd is None or fd["signature"].get("order") != order or set(fd["signature"]["args"]) != set(order) \
                 or fd["signature"]["returns"] != "boolean":
             fail("E_CLASS_MEMBER", f"extent.{k} takes exactly the class keys and returns a boolean", f"$.extent.{k}")
+    _check_checked_by(flat, functions)
     for h in flat.get("implements", []):
         iface = classes.get(h)
         if iface is None or iface["keys"]:
@@ -2997,8 +3041,9 @@ def _superseded(r, recompute, keyenv):
 # not signed; only the receipt inside it is verified.
 
 ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
-    "ok": (("outcome", "receipt", "trust"), ("fn_hash", "reason", "resolved", "shadows", "superseded_by")),
-    "stale": (("age_seconds", "outcome", "receipt", "trust"), ("fn_hash", "reason", "resolved", "shadows",
+    # checks (provisional, 5.5, 16.10): beside a value, when the request asked
+    "ok": (("outcome", "receipt", "trust"), ("checks", "fn_hash", "reason", "resolved", "shadows", "superseded_by")),
+    "stale": (("age_seconds", "outcome", "receipt", "trust"), ("checks", "fn_hash", "reason", "resolved", "shadows",
                                                                "superseded_by")),
     # mesh and name: with E_LISTED_ELSEWHERE only (spec-0.7.1, S1)
     "not_covered": (("outcome",), ("error", "fault", "fn_hash", "mesh", "name", "reason", "receipt", "resolved",
@@ -3012,7 +3057,7 @@ ENVELOPE_MEMBERS = {  # outcome -> (required, optional)
     "bad_request": (("error", "outcome"), ("fn_hash",)),
     "pending": (("estimate_seconds", "job", "outcome", "poll", "request"), ()),
     # spec-0.6.0 (5.9): the answer of a whatif request, a scenario: never signed, stored or served as a fact
-    "scenario": (("outcome", "scenario"), ("fn_hash", "resolved")),
+    "scenario": (("outcome", "scenario"), ("checks", "fn_hash", "resolved")),
 }
 # spec-0.4.2: an ok envelope at the slice endpoint (5.6) carries a page of member envelopes.
 SLICE_OK_MEMBERS = (("members", "outcome", "slice"), ("fn_hash", "left_out", "next"))
@@ -3254,8 +3299,10 @@ def _check_envelope_members(env, members=None, codes=()):
         _mesh_url_host(poll, "$.poll", "poll")
     if "request" in env:
         req = env["request"]
-        if not isinstance(req, dict) or "cell_id" not in req or set(req) - {"asof", "cell_id", "fn_hash"}:
-            fail("E_ENVELOPE", "request is {cell_id, asof?, fn_hash?}", "$.request")
+        if not isinstance(req, dict) or "cell_id" not in req or set(req) - {"asof", "cell_id", "checks", "fn_hash"}:
+            fail("E_ENVELOPE", "request is {cell_id, asof?, checks?, fn_hash?}", "$.request")
+        if req.get("checks", True) is not True:  # provisional (16.10)
+            fail("E_ENVELOPE", "request.checks is true when present", "$.request.checks")
         if not isinstance(req["cell_id"], str) or not re.fullmatch(r"[0-9a-f]{64}", req["cell_id"]):
             fail("E_ENVELOPE", "request.cell_id is a cell id", "$.request.cell_id")
         if "asof" in req and (not isinstance(req["asof"], str) or not _is_instant(req["asof"])):
@@ -3281,12 +3328,53 @@ def _check_envelope_members(env, members=None, codes=()):
         check_text(s["text"], "$.stop.text", "summary")
     if "trust" in env and env["trust"] not in TRUST:
         fail("E_ENVELOPE", f"trust is one of {', '.join(TRUST)}", "$.trust")
+    if "checks" in env:
+        check_checks(env["checks"])
     if "next" in env:
         _mesh_url_host(env["next"], "$.next", "next")
     if "members" in env and not isinstance(env["members"], list):
         fail("E_ENVELOPE", "members is an array of envelopes", "$.members")
     if "slice" in env and not isinstance(env["slice"], dict):
         fail("E_ENVELOPE", "slice is a slice object", "$.slice")
+
+
+CHECK_WORDS = ("agreed", "explained", "not_checked", "not_agreed")  # provisional (16.10), from best to worst
+FIRST_NOT_AGREED = 10
+
+
+def checks_status(counts, unfinished=False):
+    """16.10 (provisional): the worst word that occurs; no_check when none does; when not all could be looked at, at best
+    not_checked."""
+    found = [w for w in CHECK_WORDS if counts[w]] + (["not_checked"] if unfinished else [])
+    return max(found, key=CHECK_WORDS.index) if found else "no_check"
+
+
+@_as_error("E_ENVELOPE")
+def check_checks(c, path="$.checks"):
+    """The form of an envelope's checks (16.10, provisional). What it says is the mesh's statement."""
+    _shape_object(c, CHECK_WORDS + ("status",), ("first_not_agreed", "unfinished"), path)
+    for w in CHECK_WORDS:
+        if not _seconds(c[w]):
+            fail("E_ENVELOPE", f"{w} is a non-negative integer", f"{path}.{w}")
+    if c.get("unfinished", True) is not True:
+        fail("E_ENVELOPE", "unfinished is true when present", f"{path}.unfinished")
+    counts = {w: int(c[w].text) for w in CHECK_WORDS}
+    if c["status"] != checks_status(counts, "unfinished" in c):
+        fail("E_ENVELOPE", "status is the worst word that occurs", f"{path}.status")
+    if ("first_not_agreed" in c) != (counts["not_agreed"] > 0):
+        fail("E_ENVELOPE", "first_not_agreed is present exactly when a check does not agree", f"{path}.first_not_agreed")
+    if "first_not_agreed" in c:
+        calls = c["first_not_agreed"]
+        if not isinstance(calls, list) or not all(isinstance(x, str) and x for x in calls) \
+                or not 1 <= len(calls) <= min(FIRST_NOT_AGREED, counts["not_agreed"]):
+            fail("E_ENVELOPE", "first_not_agreed is 1 to 10 calls, no more than do not agree", f"{path}.first_not_agreed")
+        check_set(calls, f"{path}.first_not_agreed")
+
+
+def _check_asked(env, request, path="$.checks"):
+    """Step 3a (provisional): checks answers a request that asked for it, and no other."""
+    if "checks" in env and "checks" not in request:
+        fail("E_ENVELOPE", "checks was not asked for", path)
 
 
 def _host(key_ref):
@@ -3376,8 +3464,8 @@ def check_request(request):
     if not isinstance(request, dict):
         bad("not an object")
     page = "slice_id" in request
-    allowed = {"slice_id", "asof", "fn_hash", "mesh", "after"} if page else {
-        "cell_id", "asof", "job", "fn_hash", "mesh", "overrides", "solve"}  # overrides, solve: spec-0.6.0 (5.9)
+    allowed = {"slice_id", "asof", "checks", "fn_hash", "mesh", "after"} if page else {
+        "cell_id", "asof", "checks", "job", "fn_hash", "mesh", "overrides", "solve"}  # overrides, solve: spec-0.6.0 (5.9)
     if set(request) - allowed:
         bad(f"unknown members {sorted(set(request) - allowed)}")
     key = "slice_id" if page else "cell_id"
@@ -3386,6 +3474,8 @@ def check_request(request):
             bad(f"{name} is 64 lowercase hex digits")
     if "asof" in request and not (isinstance(request["asof"], str) and _is_instant(request["asof"])):
         bad("asof is an instant")
+    if request.get("checks", True) is not True:  # provisional (16.10)
+        bad("checks is true when present")
     if "job" in request and not (isinstance(request["job"], str) and _JOB.fullmatch(request["job"])):
         bad("job is 32 to 64 lowercase hex digits")
     if "mesh" in request:
@@ -3545,6 +3635,7 @@ def check_envelope_object(status, env, keyenv, request, _request_checked=False, 
     result = {"outcome": env["outcome"]}
     if env.get("error") == "E_JOB_UNKNOWN" and "job" not in request:
         fail("E_ENVELOPE", "E_JOB_UNKNOWN answers a job URL only", "$.error")
+    _check_asked(env, request)
     # spec-0.6.0 (5.9): a request with overrides is answered by a scenario or by a refusal, never by a fact
     whatif = "overrides" in request
     if whatif and env["outcome"] in ("ok", "stale", "pending"):
@@ -3567,6 +3658,7 @@ def check_envelope_object(status, env, keyenv, request, _request_checked=False, 
         if echoed["cell_id"] != request["cell_id"] or echoed.get("asof") != request.get("asof") \
                 or echoed.get("fn_hash") != request.get("fn_hash"):
             fail("E_ENVELOPE", "the pending envelope echoes another request", "$.request")
+        _check_asked(echoed, request, "$.request.checks")
         if "job" in request and env["job"] != request["job"]:
             fail("E_ENVELOPE", "the pending envelope is for another job than the one polled", "$.job")
         _check_own_url(env["poll"], request, "$.poll", "poll")
@@ -3641,6 +3733,7 @@ def _check_slice_envelope(status, env, keyenv, request):
     for i, member in enumerate(env["members"]):
         path = f"$.members[{i}]"
         _check_member_shape(member, path)
+        _check_asked(member, request, f"{path}.checks")
         got = _check_receipt_answer(member, keyenv, request, lambda r: is_slice_member(s, r), path)
         key = _key_tuple(s, member["receipt"]["cell"]["args"], path)
         if previous is not None and not _key_after(key, previous, path):
@@ -3744,12 +3837,13 @@ def _check_lists_missed(lists, path):
         fail("E_ENVELOPE", "the lists are sorted by slice id, each once", path)
 
 
-def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None):
+def check_whatif_cells(status, body, keyenv, cells, overrides, asof=None, checks=False):
     """The answer to a whatif request of several cells (5.9, provisional): 200 with a JSON array, one item per cell in
     request order, each {"envelope", "request", "status"[, "lists_missed"]}, its request the text sent; or a refusal of
     them all, one envelope with its own status. `cells` is [{"request": the text, "cell_id": its cell}, ...]. The rest is a batch's
     (check_batch), every request having the same overrides and asof; the scenarios state one asof."""
-    requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **({} if asof is None else {"asof": asof}))
+    more = dict({} if asof is None else {"asof": asof}, **({"checks": True} if checks else {}))
+    requests = [dict({"cell_id": c["cell_id"], "overrides": overrides}, **more)
                 for c in cells]
     if status != 200:
         return check_batch(status, body, keyenv, requests, _whatif=True)
@@ -4452,7 +4546,7 @@ def run_vector(vec):
             return check_envelope(vec["status"], vector_input(vec), vec["keys"], vec["request"])
         if kind == "whatif-cells":
             return check_whatif_cells(vec["status"], vector_input(vec), vec["keys"], vec["cells"], vec["overrides"],
-                                      vec.get("asof"))
+                                      vec.get("asof"), vec.get("checks", False))
         if kind == "batch":
             return check_batch(vec["status"], vector_input(vec), vec["keys"], vec["requests"])
         if kind == "call":
@@ -4483,6 +4577,9 @@ def run_vector(vec):
         if kind == "subclass":  # provisional, the class layer (16.3)
             import subclass  # the reference for late binding and super
             return subclass.run_vector(vec)
+        if kind == "checks":  # provisional (16.10)
+            import checks  # the reference for the checks of a figure
+            return checks.run_vector(vec)
         if kind in FILES_KINDS:  # spec-0.7.1 (S7, S8): a host of plain files (9.10); E_KEY_NOT_HELD (5.6)
             import files  # the reference checker of 9.10
             if kind == "files":
@@ -4534,7 +4631,8 @@ OUTPUT_FIELDS = ("canonical", "sha256", "object", "uri", "https", "key_id", "key
                  "declarations", "licence", "reason", "entitled",  # spec-0.4.3
                  "decoded", "resolved", "flattened", "class_hash", "object_id",  # spec-0.5.0
                  "files", "binding", "picked",  # spec-0.7.1
-                 "methods", "from_parent")  # the class layer
+                 "methods", "from_parent",  # the class layer
+                 "checks")
 
 
 def check_vector(vec):
@@ -4546,6 +4644,8 @@ def check_vector(vec):
             return [f"expected valid, got {got['detail']}"]
         for field in OUTPUT_FIELDS:
             if field == "declarations" and vec["kind"] == "licence":  # an input there (spec-0.4.3)
+                continue
+            if field == "checks" and vec["kind"] == "whatif-cells":  # an input there: the request asked for them
                 continue
             if field in vec and vec[field] != got.get(field):
                 problems.append(f"{field}: expected {vec[field]!r}, got {got.get(field)!r}")
